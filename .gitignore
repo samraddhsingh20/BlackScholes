@@ -1,0 +1,5 @@
+build/
+.vscode/
+*.so
+.DS_Store
+__pycache__/
