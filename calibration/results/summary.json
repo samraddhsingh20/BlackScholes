@@ -1,0 +1,727 @@
+{
+ "overall": {
+  "in_sample": {
+   "quotes": 38975,
+   "vol_rmse_points": 0.06830189554334076,
+   "vol_median_abs_points": 0.01950806632801949,
+   "price_median_abs_usd": 0.016515787889749944,
+   "inside_bid_ask": 0.8208851828094933
+  },
+  "held_out_strikes": {
+   "quotes": 19520,
+   "vol_rmse_points": 0.07268088435393392,
+   "vol_median_abs_points": 0.020417822303349376,
+   "price_median_abs_usd": 0.017259707130276025,
+   "inside_bid_ask": 0.8117827868852459
+  },
+  "held_out_expiries": {
+   "quotes": 29706,
+   "vol_rmse_points": 0.2643511409260291,
+   "vol_median_abs_points": 0.1151453396566332,
+   "price_median_abs_usd": 0.08555272658283752,
+   "inside_bid_ask": 0.31084629367804484
+  }
+ },
+ "days": [
+  {
+   "date": "2026-11-02",
+   "yields_date": "2026-11-02",
+   "spot": 752.1,
+   "expiries": 23,
+   "atm_3m_vol": 0.16739260784731994,
+   "in_sample": {
+    "quotes": 2049,
+    "vol_rmse_points": 0.0447914778691249,
+    "vol_median_abs_points": 0.0169854806215064,
+    "price_median_abs_usd": 0.015180524217756286,
+    "inside_bid_ask": 0.83601756954612
+   },
+   "held_out_strikes": {
+    "quotes": 1029,
+    "vol_rmse_points": 0.046773042678421466,
+    "vol_median_abs_points": 0.01800497805710677,
+    "price_median_abs_usd": 0.015415387886587695,
+    "inside_bid_ask": 0.8377065111758989
+   },
+   "held_out_expiries": {
+    "quotes": 1714,
+    "vol_rmse_points": 0.3497175616674667,
+    "vol_median_abs_points": 0.15992749373035797,
+    "price_median_abs_usd": 0.10317129405827807,
+    "inside_bid_ask": 0.205950991831972
+   },
+   "calendar_violations": 0,
+   "butterfly_violations": 0,
+   "unconstrained_violations": 12,
+   "dense_calendar": 0,
+   "dense_butterfly": 0,
+   "dense_points": 35600,
+   "nodes": 322
+  },
+  {
+   "date": "2026-11-03",
+   "yields_date": "2026-11-03",
+   "spot": 754.35,
+   "expiries": 23,
+   "atm_3m_vol": 0.1635665213666018,
+   "in_sample": {
+    "quotes": 2054,
+    "vol_rmse_points": 0.04472122760677706,
+    "vol_median_abs_points": 0.012436954746893047,
+    "price_median_abs_usd": 0.010304877685147318,
+    "inside_bid_ask": 0.8203505355404089
+   },
+   "held_out_strikes": {
+    "quotes": 1030,
+    "vol_rmse_points": 0.044031047584855765,
+    "vol_median_abs_points": 0.012155855828938078,
+    "price_median_abs_usd": 0.010319988432632377,
+    "inside_bid_ask": 0.8300970873786407
+   },
+   "held_out_expiries": {
+    "quotes": 1717,
+    "vol_rmse_points": 0.3409421395222056,
+    "vol_median_abs_points": 0.15249621232748534,
+    "price_median_abs_usd": 0.09613493257491967,
+    "inside_bid_ask": 0.1741409435061153
+   },
+   "calendar_violations": 0,
+   "butterfly_violations": 0,
+   "unconstrained_violations": 6,
+   "dense_calendar": 0,
+   "dense_butterfly": 0,
+   "dense_points": 35600,
+   "nodes": 322
+  },
+  {
+   "date": "2026-11-04",
+   "yields_date": "2026-11-04",
+   "spot": 766.81,
+   "expiries": 23,
+   "atm_3m_vol": 0.1448333179661027,
+   "in_sample": {
+    "quotes": 2057,
+    "vol_rmse_points": 0.052725208956873326,
+    "vol_median_abs_points": 0.01276229992013822,
+    "price_median_abs_usd": 0.010258603473758399,
+    "inside_bid_ask": 0.786096256684492
+   },
+   "held_out_strikes": {
+    "quotes": 1029,
+    "vol_rmse_points": 0.05996594176760824,
+    "vol_median_abs_points": 0.013132665943044186,
+    "price_median_abs_usd": 0.009981536481503461,
+    "inside_bid_ask": 0.7628765792031098
+   },
+   "held_out_expiries": {
+    "quotes": 1709,
+    "vol_rmse_points": 0.2785182970456479,
+    "vol_median_abs_points": 0.1459422262409943,
+    "price_median_abs_usd": 0.07630649897226427,
+    "inside_bid_ask": 0.20947922761849033
+   },
+   "calendar_violations": 0,
+   "butterfly_violations": 0,
+   "unconstrained_violations": 14,
+   "dense_calendar": 0,
+   "dense_butterfly": 0,
+   "dense_points": 35600,
+   "nodes": 322
+  },
+  {
+   "date": "2026-11-05",
+   "yields_date": "2026-11-05",
+   "spot": 733.0,
+   "expiries": 24,
+   "atm_3m_vol": 0.1945255335541833,
+   "in_sample": {
+    "quotes": 2012,
+    "vol_rmse_points": 0.07246611729302795,
+    "vol_median_abs_points": 0.021640647771890842,
+    "price_median_abs_usd": 0.019621427321757867,
+    "inside_bid_ask": 0.9165009940357853
+   },
+   "held_out_strikes": {
+    "quotes": 1005,
+    "vol_rmse_points": 0.08094231918991565,
+    "vol_median_abs_points": 0.024621907402441745,
+    "price_median_abs_usd": 0.021007886283442245,
+    "inside_bid_ask": 0.9124378109452737
+   },
+   "held_out_expiries": {
+    "quotes": 1325,
+    "vol_rmse_points": 0.3222585632955945,
+    "vol_median_abs_points": 0.11977164633889259,
+    "price_median_abs_usd": 0.10611912227387321,
+    "inside_bid_ask": 0.40679245283018867
+   },
+   "calendar_violations": 0,
+   "butterfly_violations": 0,
+   "unconstrained_violations": 46,
+   "dense_calendar": 0,
+   "dense_butterfly": 0,
+   "dense_points": 37200,
+   "nodes": 336
+  },
+  {
+   "date": "2026-11-06",
+   "yields_date": "2026-11-06",
+   "spot": 735.29,
+   "expiries": 24,
+   "atm_3m_vol": 0.19136896217088692,
+   "in_sample": {
+    "quotes": 2058,
+    "vol_rmse_points": 0.06802056702587898,
+    "vol_median_abs_points": 0.02431564429580535,
+    "price_median_abs_usd": 0.022211415523282874,
+    "inside_bid_ask": 0.8357628765792031
+   },
+   "held_out_strikes": {
+    "quotes": 1034,
+    "vol_rmse_points": 0.07470512625293128,
+    "vol_median_abs_points": 0.026980967167422598,
+    "price_median_abs_usd": 0.023407518676540118,
+    "inside_bid_ask": 0.811411992263056
+   },
+   "held_out_expiries": {
+    "quotes": 1741,
+    "vol_rmse_points": 0.1667046242301547,
+    "vol_median_abs_points": 0.11030405362488505,
+    "price_median_abs_usd": 0.0823164625659274,
+    "inside_bid_ask": 0.3951751866743251
+   },
+   "calendar_violations": 0,
+   "butterfly_violations": 0,
+   "unconstrained_violations": 45,
+   "dense_calendar": 0,
+   "dense_butterfly": 0,
+   "dense_points": 37200,
+   "nodes": 336
+  },
+  {
+   "date": "2026-11-09",
+   "yields_date": "2026-11-09",
+   "spot": 752.69,
+   "expiries": 24,
+   "atm_3m_vol": 0.16263256248353028,
+   "in_sample": {
+    "quotes": 2106,
+    "vol_rmse_points": 0.046151868772327076,
+    "vol_median_abs_points": 0.015454537471830398,
+    "price_median_abs_usd": 0.012377801378666398,
+    "inside_bid_ask": 0.7910731244064577
+   },
+   "held_out_strikes": {
+    "quotes": 1058,
+    "vol_rmse_points": 0.05218755187516149,
+    "vol_median_abs_points": 0.016096389892714114,
+    "price_median_abs_usd": 0.012794743928473018,
+    "inside_bid_ask": 0.7863894139886578
+   },
+   "held_out_expiries": {
+    "quotes": 1835,
+    "vol_rmse_points": 0.1471952660986818,
+    "vol_median_abs_points": 0.09997613239726977,
+    "price_median_abs_usd": 0.06638709290730693,
+    "inside_bid_ask": 0.2888283378746594
+   },
+   "calendar_violations": 0,
+   "butterfly_violations": 0,
+   "unconstrained_violations": 20,
+   "dense_calendar": 0,
+   "dense_butterfly": 0,
+   "dense_points": 37200,
+   "nodes": 336
+  },
+  {
+   "date": "2026-11-10",
+   "yields_date": "2026-11-10",
+   "spot": 749.92,
+   "expiries": 24,
+   "atm_3m_vol": 0.16057763798426358,
+   "in_sample": {
+    "quotes": 2081,
+    "vol_rmse_points": 0.06531786183932796,
+    "vol_median_abs_points": 0.014634105335885328,
+    "price_median_abs_usd": 0.011073461258125583,
+    "inside_bid_ask": 0.7808745795290726
+   },
+   "held_out_strikes": {
+    "quotes": 1046,
+    "vol_rmse_points": 0.08255288468816621,
+    "vol_median_abs_points": 0.01509947829709396,
+    "price_median_abs_usd": 0.011570474821030796,
+    "inside_bid_ask": 0.7667304015296367
+   },
+   "held_out_expiries": {
+    "quotes": 1821,
+    "vol_rmse_points": 0.1618152109601224,
+    "vol_median_abs_points": 0.09402665635113716,
+    "price_median_abs_usd": 0.0648704181512616,
+    "inside_bid_ask": 0.2970895112575508
+   },
+   "calendar_violations": 0,
+   "butterfly_violations": 0,
+   "unconstrained_violations": 9,
+   "dense_calendar": 0,
+   "dense_butterfly": 0,
+   "dense_points": 37200,
+   "nodes": 336
+  },
+  {
+   "date": "2026-11-11",
+   "yields_date": "2026-11-10",
+   "spot": 759.81,
+   "expiries": 25,
+   "atm_3m_vol": 0.14843088902085172,
+   "in_sample": {
+    "quotes": 2134,
+    "vol_rmse_points": 0.06944003488326504,
+    "vol_median_abs_points": 0.023288272959005873,
+    "price_median_abs_usd": 0.01761327248035993,
+    "inside_bid_ask": 0.7085285848172446
+   },
+   "held_out_strikes": {
+    "quotes": 1071,
+    "vol_rmse_points": 0.07333688727576758,
+    "vol_median_abs_points": 0.02402338074679322,
+    "price_median_abs_usd": 0.01923723569450031,
+    "inside_bid_ask": 0.707749766573296
+   },
+   "held_out_expiries": {
+    "quotes": 1927,
+    "vol_rmse_points": 0.1805525128579821,
+    "vol_median_abs_points": 0.10828940061063108,
+    "price_median_abs_usd": 0.06545022844554182,
+    "inside_bid_ask": 0.26569797612869744
+   },
+   "calendar_violations": 0,
+   "butterfly_violations": 0,
+   "unconstrained_violations": 24,
+   "dense_calendar": 0,
+   "dense_butterfly": 0,
+   "dense_points": 38800,
+   "nodes": 350
+  },
+  {
+   "date": "2026-11-12",
+   "yields_date": "2026-11-12",
+   "spot": 757.12,
+   "expiries": 24,
+   "atm_3m_vol": 0.15322773185316146,
+   "in_sample": {
+    "quotes": 2103,
+    "vol_rmse_points": 0.06509230849520103,
+    "vol_median_abs_points": 0.014221782628545676,
+    "price_median_abs_usd": 0.011579954158086991,
+    "inside_bid_ask": 0.7822158820732287
+   },
+   "held_out_strikes": {
+    "quotes": 1051,
+    "vol_rmse_points": 0.0675435122088533,
+    "vol_median_abs_points": 0.015506930588857215,
+    "price_median_abs_usd": 0.012574259218628814,
+    "inside_bid_ask": 0.7592768791627021
+   },
+   "held_out_expiries": {
+    "quotes": 1168,
+    "vol_rmse_points": 0.2960559495992164,
+    "vol_median_abs_points": 0.10120757491713928,
+    "price_median_abs_usd": 0.05750793881279792,
+    "inside_bid_ask": 0.2585616438356164
+   },
+   "calendar_violations": 0,
+   "butterfly_violations": 0,
+   "unconstrained_violations": 17,
+   "dense_calendar": 0,
+   "dense_butterfly": 0,
+   "dense_points": 37200,
+   "nodes": 336
+  },
+  {
+   "date": "2026-11-13",
+   "yields_date": "2026-11-13",
+   "spot": 754.37,
+   "expiries": 24,
+   "atm_3m_vol": 0.15526938527488135,
+   "in_sample": {
+    "quotes": 2079,
+    "vol_rmse_points": 0.07105258714802051,
+    "vol_median_abs_points": 0.017731084425229304,
+    "price_median_abs_usd": 0.014014604810550502,
+    "inside_bid_ask": 0.7190957190957191
+   },
+   "held_out_strikes": {
+    "quotes": 1044,
+    "vol_rmse_points": 0.07311817417575567,
+    "vol_median_abs_points": 0.020415947377439014,
+    "price_median_abs_usd": 0.01557185121482263,
+    "inside_bid_ask": 0.7068965517241379
+   },
+   "held_out_expiries": {
+    "quotes": 1152,
+    "vol_rmse_points": 0.30585385006815263,
+    "vol_median_abs_points": 0.10185234122332826,
+    "price_median_abs_usd": 0.057494650064703445,
+    "inside_bid_ask": 0.23177083333333334
+   },
+   "calendar_violations": 0,
+   "butterfly_violations": 0,
+   "unconstrained_violations": 17,
+   "dense_calendar": 0,
+   "dense_butterfly": 0,
+   "dense_points": 37200,
+   "nodes": 336
+  },
+  {
+   "date": "2026-11-16",
+   "yields_date": "2026-11-16",
+   "spot": 739.95,
+   "expiries": 23,
+   "atm_3m_vol": 0.17753333794710657,
+   "in_sample": {
+    "quotes": 1960,
+    "vol_rmse_points": 0.06395136151022739,
+    "vol_median_abs_points": 0.013251129849047028,
+    "price_median_abs_usd": 0.011551987943834496,
+    "inside_bid_ask": 0.8571428571428571
+   },
+   "held_out_strikes": {
+    "quotes": 981,
+    "vol_rmse_points": 0.07657523139575441,
+    "vol_median_abs_points": 0.013695930807627876,
+    "price_median_abs_usd": 0.011644356692993796,
+    "inside_bid_ask": 0.8613659531090724
+   },
+   "held_out_expiries": {
+    "quotes": 1753,
+    "vol_rmse_points": 0.25846660308367553,
+    "vol_median_abs_points": 0.11507378188865547,
+    "price_median_abs_usd": 0.0912336151128017,
+    "inside_bid_ask": 0.3382772390188249
+   },
+   "calendar_violations": 0,
+   "butterfly_violations": 0,
+   "unconstrained_violations": 17,
+   "dense_calendar": 0,
+   "dense_butterfly": 0,
+   "dense_points": 35600,
+   "nodes": 322
+  },
+  {
+   "date": "2026-11-17",
+   "yields_date": "2026-11-17",
+   "spot": 732.44,
+   "expiries": 23,
+   "atm_3m_vol": 0.1914017263440802,
+   "in_sample": {
+    "quotes": 1859,
+    "vol_rmse_points": 0.05913090769194377,
+    "vol_median_abs_points": 0.029126040738811088,
+    "price_median_abs_usd": 0.026695052915382433,
+    "inside_bid_ask": 0.7627756858526089
+   },
+   "held_out_strikes": {
+    "quotes": 930,
+    "vol_rmse_points": 0.0712273000007885,
+    "vol_median_abs_points": 0.031822814646984,
+    "price_median_abs_usd": 0.02899627184664047,
+    "inside_bid_ask": 0.7376344086021506
+   },
+   "held_out_expiries": {
+    "quotes": 1744,
+    "vol_rmse_points": 0.25952443406436965,
+    "vol_median_abs_points": 0.13785733296863695,
+    "price_median_abs_usd": 0.11589917669349514,
+    "inside_bid_ask": 0.25573394495412843
+   },
+   "calendar_violations": 0,
+   "butterfly_violations": 0,
+   "unconstrained_violations": 33,
+   "dense_calendar": 0,
+   "dense_butterfly": 0,
+   "dense_points": 35600,
+   "nodes": 322
+  },
+  {
+   "date": "2026-11-18",
+   "yields_date": "2026-11-18",
+   "spot": 730.2,
+   "expiries": 23,
+   "atm_3m_vol": 0.18873939770220585,
+   "in_sample": {
+    "quotes": 1867,
+    "vol_rmse_points": 0.06061559942116476,
+    "vol_median_abs_points": 0.014406347927262142,
+    "price_median_abs_usd": 0.012162838890138916,
+    "inside_bid_ask": 0.8302088912694162
+   },
+   "held_out_strikes": {
+    "quotes": 937,
+    "vol_rmse_points": 0.05803837362841376,
+    "vol_median_abs_points": 0.014988838272855798,
+    "price_median_abs_usd": 0.012320816907970933,
+    "inside_bid_ask": 0.8271077908217717
+   },
+   "held_out_expiries": {
+    "quotes": 1751,
+    "vol_rmse_points": 0.2511601920921143,
+    "vol_median_abs_points": 0.105818012122888,
+    "price_median_abs_usd": 0.09023131896362546,
+    "inside_bid_ask": 0.29811536264991434
+   },
+   "calendar_violations": 0,
+   "butterfly_violations": 0,
+   "unconstrained_violations": 18,
+   "dense_calendar": 0,
+   "dense_butterfly": 0,
+   "dense_points": 35600,
+   "nodes": 322
+  },
+  {
+   "date": "2026-11-19",
+   "yields_date": "2026-11-19",
+   "spot": 715.87,
+   "expiries": 23,
+   "atm_3m_vol": 0.2130270369352715,
+   "in_sample": {
+    "quotes": 1844,
+    "vol_rmse_points": 0.08258782845942887,
+    "vol_median_abs_points": 0.02485290127149653,
+    "price_median_abs_usd": 0.020556735458350017,
+    "inside_bid_ask": 0.8112798264642083
+   },
+   "held_out_strikes": {
+    "quotes": 922,
+    "vol_rmse_points": 0.08220482358960536,
+    "vol_median_abs_points": 0.02676610286308917,
+    "price_median_abs_usd": 0.023693824751741727,
+    "inside_bid_ask": 0.764642082429501
+   },
+   "held_out_expiries": {
+    "quotes": 1721,
+    "vol_rmse_points": 0.23372503293003138,
+    "vol_median_abs_points": 0.11930612992344936,
+    "price_median_abs_usd": 0.11136387743072618,
+    "inside_bid_ask": 0.28471818710052293
+   },
+   "calendar_violations": 0,
+   "butterfly_violations": 0,
+   "unconstrained_violations": 37,
+   "dense_calendar": 0,
+   "dense_butterfly": 0,
+   "dense_points": 35600,
+   "nodes": 322
+  },
+  {
+   "date": "2026-11-20",
+   "yields_date": "2026-11-20",
+   "spot": 689.81,
+   "expiries": 22,
+   "atm_3m_vol": 0.2626389747947357,
+   "in_sample": {
+    "quotes": 1693,
+    "vol_rmse_points": 0.10180682732577467,
+    "vol_median_abs_points": 0.03990179095195168,
+    "price_median_abs_usd": 0.03846115849986287,
+    "inside_bid_ask": 0.9474305965741288
+   },
+   "held_out_strikes": {
+    "quotes": 847,
+    "vol_rmse_points": 0.10788063748762615,
+    "vol_median_abs_points": 0.03945177659066268,
+    "price_median_abs_usd": 0.037931307983315676,
+    "inside_bid_ask": 0.9409681227863046
+   },
+   "held_out_expiries": {
+    "quotes": 878,
+    "vol_rmse_points": 0.2618113088190109,
+    "vol_median_abs_points": 0.11155276622037552,
+    "price_median_abs_usd": 0.11637184008803031,
+    "inside_bid_ask": 0.6708428246013668
+   },
+   "calendar_violations": 0,
+   "butterfly_violations": 0,
+   "unconstrained_violations": 43,
+   "dense_calendar": 0,
+   "dense_butterfly": 0,
+   "dense_points": 34000,
+   "nodes": 308
+  },
+  {
+   "date": "2026-11-23",
+   "yields_date": "2026-11-23",
+   "spot": 722.29,
+   "expiries": 22,
+   "atm_3m_vol": 0.20849324772179564,
+   "in_sample": {
+    "quotes": 1775,
+    "vol_rmse_points": 0.08572677412818858,
+    "vol_median_abs_points": 0.024994746911971566,
+    "price_median_abs_usd": 0.024517474247309323,
+    "inside_bid_ask": 0.7847887323943662
+   },
+   "held_out_strikes": {
+    "quotes": 883,
+    "vol_rmse_points": 0.08966990668103109,
+    "vol_median_abs_points": 0.02559569676356399,
+    "price_median_abs_usd": 0.025408179059564162,
+    "inside_bid_ask": 0.7836919592298981
+   },
+   "held_out_expiries": {
+    "quotes": 940,
+    "vol_rmse_points": 0.3563016457593098,
+    "vol_median_abs_points": 0.11236152431145924,
+    "price_median_abs_usd": 0.09034917172734991,
+    "inside_bid_ask": 0.30531914893617024
+   },
+   "calendar_violations": 0,
+   "butterfly_violations": 0,
+   "unconstrained_violations": 47,
+   "dense_calendar": 0,
+   "dense_butterfly": 0,
+   "dense_points": 34000,
+   "nodes": 308
+  },
+  {
+   "date": "2026-11-24",
+   "yields_date": "2026-11-24",
+   "spot": 718.78,
+   "expiries": 22,
+   "atm_3m_vol": 0.2043589851709239,
+   "in_sample": {
+    "quotes": 1772,
+    "vol_rmse_points": 0.07163246635346099,
+    "vol_median_abs_points": 0.017236430068809372,
+    "price_median_abs_usd": 0.01575002880947629,
+    "inside_bid_ask": 0.8329571106094809
+   },
+   "held_out_strikes": {
+    "quotes": 886,
+    "vol_rmse_points": 0.06715475256487517,
+    "vol_median_abs_points": 0.018120584021466546,
+    "price_median_abs_usd": 0.017119052797638812,
+    "inside_bid_ask": 0.8363431151241535
+   },
+   "held_out_expiries": {
+    "quotes": 925,
+    "vol_rmse_points": 0.3298416164113156,
+    "vol_median_abs_points": 0.11109489372700398,
+    "price_median_abs_usd": 0.08773516480830423,
+    "inside_bid_ask": 0.2681081081081081
+   },
+   "calendar_violations": 0,
+   "butterfly_violations": 0,
+   "unconstrained_violations": 34,
+   "dense_calendar": 0,
+   "dense_butterfly": 0,
+   "dense_points": 34000,
+   "nodes": 308
+  },
+  {
+   "date": "2026-11-25",
+   "yields_date": "2026-11-25",
+   "spot": 716.7,
+   "expiries": 23,
+   "atm_3m_vol": 0.21293973583724035,
+   "in_sample": {
+    "quotes": 1772,
+    "vol_rmse_points": 0.08937700916332826,
+    "vol_median_abs_points": 0.026809580638635644,
+    "price_median_abs_usd": 0.025787605431301763,
+    "inside_bid_ask": 0.8182844243792325
+   },
+   "held_out_strikes": {
+    "quotes": 886,
+    "vol_rmse_points": 0.08607910304921723,
+    "vol_median_abs_points": 0.027550551028042436,
+    "price_median_abs_usd": 0.02542143795547469,
+    "inside_bid_ask": 0.8205417607223476
+   },
+   "held_out_expiries": {
+    "quotes": 1478,
+    "vol_rmse_points": 0.26408318167312933,
+    "vol_median_abs_points": 0.10688890063762224,
+    "price_median_abs_usd": 0.1356186679039766,
+    "inside_bid_ask": 0.32070365358592695
+   },
+   "calendar_violations": 0,
+   "butterfly_violations": 0,
+   "unconstrained_violations": 51,
+   "dense_calendar": 0,
+   "dense_butterfly": 0,
+   "dense_points": 35600,
+   "nodes": 322
+  },
+  {
+   "date": "2026-11-27",
+   "yields_date": "2026-11-27",
+   "spot": 728.32,
+   "expiries": 22,
+   "atm_3m_vol": 0.1922001926276315,
+   "in_sample": {
+    "quotes": 1812,
+    "vol_rmse_points": 0.055055148848515215,
+    "vol_median_abs_points": 0.013822931439999575,
+    "price_median_abs_usd": 0.012563532028066593,
+    "inside_bid_ask": 0.9492273730684326
+   },
+   "held_out_strikes": {
+    "quotes": 910,
+    "vol_rmse_points": 0.05639974434228128,
+    "vol_median_abs_points": 0.013580044361705124,
+    "price_median_abs_usd": 0.01311983552660756,
+    "inside_bid_ask": 0.9461538461538461
+   },
+   "held_out_expiries": {
+    "quotes": 1057,
+    "vol_rmse_points": 0.22725949583880573,
+    "vol_median_abs_points": 0.1153765933741363,
+    "price_median_abs_usd": 0.07465451066880746,
+    "inside_bid_ask": 0.43614001892147586
+   },
+   "calendar_violations": 0,
+   "butterfly_violations": 0,
+   "unconstrained_violations": 30,
+   "dense_calendar": 0,
+   "dense_butterfly": 0,
+   "dense_points": 34000,
+   "nodes": 308
+  },
+  {
+   "date": "2026-11-30",
+   "yields_date": "2026-11-30",
+   "spot": 732.92,
+   "expiries": 24,
+   "atm_3m_vol": 0.1803331426685575,
+   "in_sample": {
+    "quotes": 1888,
+    "vol_rmse_points": 0.07788887927248025,
+    "vol_median_abs_points": 0.041498948624808796,
+    "price_median_abs_usd": 0.03676287999632766,
+    "inside_bid_ask": 0.892478813559322
+   },
+   "held_out_strikes": {
+    "quotes": 941,
+    "vol_rmse_points": 0.08243669945108073,
+    "vol_median_abs_points": 0.046669633173523906,
+    "price_median_abs_usd": 0.04069577887749176,
+    "inside_bid_ask": 0.8831030818278427
+   },
+   "held_out_expiries": {
+    "quotes": 1350,
+    "vol_rmse_points": 0.2865796864952053,
+    "vol_median_abs_points": 0.12633168164487701,
+    "price_median_abs_usd": 0.1025600836266185,
+    "inside_bid_ask": 0.5444444444444444
+   },
+   "calendar_violations": 0,
+   "butterfly_violations": 0,
+   "unconstrained_violations": 45,
+   "dense_calendar": 0,
+   "dense_butterfly": 0,
+   "dense_points": 37200,
+   "nodes": 336
+  }
+ ]
+}

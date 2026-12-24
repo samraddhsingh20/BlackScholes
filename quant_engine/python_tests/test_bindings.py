@@ -93,3 +93,29 @@ def test_bad_market_data_raises():
         pe.YieldCurve([2, 1], [0.01, 0.02])
     with pytest.raises(ValueError):
         pe.VolatilitySurface([1], [90, 100], [[0.2]])
+
+
+def test_par_curve_reprices_its_bonds():
+    maturities, yields = [0.25, 0.5, 1.0, 2.0, 5.0, 10.0, 30.0], [0.043, 0.044, 0.045, 0.046, 0.047, 0.049, 0.053]
+    curve = pe.bootstrap_par_curve(maturities, yields)
+    for T, y in zip(maturities, yields):
+        if T <= 0.5:
+            assert curve.get_discount_factor(T) == pytest.approx(1 / (1 + y * T), abs=1e-13)
+        else:
+            assert pe.coupon_bond_price(curve, T, y) == pytest.approx(1.0, abs=1e-12)
+
+
+def test_implied_volatility_round_trip():
+    K = np.array([80.0, 95.0, 105.0, 120.0])
+    vol = np.array([0.30, 0.24, 0.21, 0.19])
+    is_call = np.array([0, 0, 1, 1], dtype=np.int8)
+    price = np.array([pe.price_american(100.0, k, 0.5, 0.045, 0.012, v, bool(c), space_steps=200, time_steps=100).price
+                      for k, v, c in zip(K, vol, is_call)])
+    got = pe.american_implied_volatilities(price, 100.0, K, 0.5, 0.045, 0.012, is_call)
+    np.testing.assert_allclose(got, vol, atol=1e-5)
+    unattainable = pe.american_implied_volatilities(np.array([150.0]), 100.0, K[:1], 0.5, 0.045, 0.012, is_call[:1])
+    assert np.isnan(unattainable[0])
+
+
+def test_american_price_never_exceeds_its_no_arbitrage_bound():
+    assert pe.price_american(99.0, 100.0, 5.0, -0.02, 0.0, 5.0, True).price <= 99.0

@@ -4,3 +4,5 @@ build/
 .pytest_cache/
 .DS_Store
 __pycache__/
+calibration/data/
+calibration/results/market_*.json

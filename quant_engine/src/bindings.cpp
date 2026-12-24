@@ -4,6 +4,7 @@
 
 #include "aad_pricer.hpp"
 #include "analytical_pricer.hpp"
+#include "calibration.hpp"
 #include "pde_solver.hpp"
 
 #include <algorithm>
@@ -99,6 +100,8 @@ PYBIND11_MODULE(pyquant_engine, m) {
     py::class_<YieldCurve>(m, "YieldCurve")
         .def(py::init<const std::vector<double>&, const std::vector<double>&>(), "tenors"_a, "zero_rates"_a)
         .def_static("flat", &YieldCurve::flat, "rate"_a)
+        .def_property_readonly("tenors", &YieldCurve::tenors)
+        .def_property_readonly("zero_rates", &YieldCurve::zero_rates)
         .def("get_rate", &YieldCurve::get_rate, "T"_a)
         .def("get_discount_factor", &YieldCurve::get_discount_factor, "T"_a)
         .def("get_forward_rate", &YieldCurve::get_forward_rate, "t1"_a, "t2"_a);
@@ -166,4 +169,30 @@ PYBIND11_MODULE(pyquant_engine, m) {
           }, "S0"_a, "K"_a, "T"_a, "is_call"_a, "discount_curve"_a, "dividend_curve"_a, "vol_surface"_a,
           "space_steps"_a = 200, "time_steps"_a = 100, "omega"_a = 0.0,
           "As price_american, with forward rates taken from the curves at every time step.");
+
+    m.def("bootstrap_par_curve", &bootstrap_par_curve, "maturities"_a, "par_yields"_a,
+          "Zero curve from US Treasury par yields (simple up to 6 months, semiannual bond beyond).");
+    m.def("coupon_bond_price", &coupon_bond_price, "curve"_a, "maturity"_a, "coupon"_a);
+    m.def("implied_volatility", [](double price, double S, double K, double T, double r, double q, bool is_call) {
+              return implied_volatility(price, S, K, T, r, q, option_type(is_call));
+          }, "price"_a, "S"_a, "K"_a, "T"_a, "r"_a, "q"_a, "is_call"_a);
+    // Vectorised over quotes that share spot and rates, since each needs several PDE solves.
+    m.def("american_implied_volatilities", [](const DoubleColumn& price, double S, const DoubleColumn& K, double T, double r,
+                                              double q, const FlagColumn& is_call, int space_steps, int time_steps) {
+              const py::ssize_t n = price.size();
+              if (price.ndim() != 1 || K.ndim() != 1 || is_call.ndim() != 1 || K.size() != n || is_call.size() != n)
+                  throw std::invalid_argument("price, K and is_call must be one-dimensional and of equal length.");
+              DoubleColumn vols(n);
+              const double *p = price.data(), *k = K.data();
+              const std::int8_t* c = is_call.data();
+              double* v = vols.mutable_data();
+              const PdeSettings settings = pde_settings(space_steps, time_steps, 0.0);
+              {
+                  py::gil_scoped_release release;
+                  for (py::ssize_t i = 0; i < n; ++i)
+                      v[i] = american_implied_volatility(p[i], S, k[i], T, r, q, option_type(c[i]), settings);
+              }
+              return vols;
+          }, "price"_a.noconvert(), "S"_a, "K"_a.noconvert(), "T"_a, "r"_a, "q"_a, "is_call"_a.noconvert(),
+          "space_steps"_a = 200, "time_steps"_a = 100);
 }
