@@ -2,6 +2,7 @@
 // computed independently of the code under test.
 #include "aad_pricer.hpp"
 #include "analytical_pricer.hpp"
+#include "calibration.hpp"
 #include "pde_solver.hpp"
 
 #include <algorithm>
@@ -318,16 +319,67 @@ static void test_american() {
     const auto put = [](double S) { return AmericanPDESolver::solve(S, 100, 1, 0.05, 0, 0.2, OptionType::Put); };
     near(put(105).delta, (put(106).price - put(104).price) / 2, 1e-3, "American delta");
     near(put(105).gamma, (put(108).price - 2 * put(105).price + put(102).price) / 9, 1e-3, "American gamma");
+    // Extreme inputs, including drift-dominated ones where central differences alone make PSOR
+    // diverge (found when inverting real quotes at trial volatilities near zero).
+    int solved = 0, attempted = 0;
+    for (double v : {0.001, 0.01, 0.1, 1.0, 5.0})
+        for (double T : {0.01, 0.25, 5.0})
+            for (double r : {-0.02, 0.0, 0.15})
+                for (double q : {-0.05, 0.0, 0.2})
+                    for (OptionType type : {OptionType::Put, OptionType::Call}) {
+                        ++attempted;
+                        try {
+                            const AmericanResult a = AmericanPDESolver::solve(99, 100, T, r, q, v, type);
+                            const double cap = type == OptionType::Call ? 99 * std::exp(std::max(0., -q) * T) : 100 * std::exp(std::max(0., -r) * T);
+                            solved += a.price >= std::max(0., type == OptionType::Call ? -1. : 1.) && a.price <= cap + 1e-6;
+                        } catch (const std::exception&) {}
+                    }
+    check(solved == attempted, "extreme inputs solve within no-arbitrage bounds: " + std::to_string(solved) + " of " + std::to_string(attempted));
     throws([] { AmericanPDESolver::solve(100, 100, 0, 0.05, 0, 0.2, OptionType::Put); }, "T = 0");
     PdeSettings starved; starved.max_iterations = 1;
     throws([&] { AmericanPDESolver::solve(100, 100, 1, 0.05, 0, 0.2, OptionType::Put, starved); }, "PSOR that cannot converge");
+}
+
+static void test_calibration() {
+    // Treasury par yields, 20 November 2026.
+    const std::vector<double> T{1 / 12., 1.5 / 12, 2 / 12., 0.25, 4 / 12., 0.5, 1, 2, 3, 5, 7, 10, 20, 30};
+    const std::vector<double> y{.0419, .0426, .0428, .0432, .0432, .0438, .0451, .0463, .0465, .0471, .0480, .0492, .0534, .0531};
+    const YieldCurve curve = bootstrap_par_curve(T, y);
+    double worst = 0;
+    for (std::size_t i = 0; i < T.size(); ++i)
+        worst = std::max(worst, std::fabs(T[i] <= 0.5 ? curve.get_discount_factor(T[i]) * (1 + y[i] * T[i]) - 1
+                                                      : coupon_bond_price(curve, T[i], y[i]) - 1));
+    near(worst, 0, 1e-12, "bootstrapped curve reprices every par yield");
+    // A flat 5% semiannual par curve has a flat continuous zero rate of 2 ln(1.025).
+    near(bootstrap_par_curve({1, 2, 5, 10}, {.05, .05, .05, .05}).get_rate(7), 2 * std::log(1.025), 1e-13, "flat par curve");
+    throws([] { bootstrap_par_curve({1.3}, {.05}); }, "par maturity off the coupon grid");
+
+    double european = 0, american = 0;
+    for (double K : {60., 90., 100., 115., 160.})
+        for (double t : {0.02, 0.5, 3.0})
+            for (double v : {0.08, 0.3, 1.2})
+                for (OptionType type : {OptionType::Call, OptionType::Put}) {
+                    const double p = black_scholes(100., K, t, .04, .015, v, type);
+                    const double vega = detail::black_scholes_vega(100, K, t, .04, .015, v);
+                    if (vega < 0.05) continue;  // the price does not identify the volatility
+                    european = std::max(european, std::fabs(implied_volatility(p, 100, K, t, .04, .015, type) - v));
+                    const double a = AmericanPDESolver::solve(100, K, t, .04, .015, v, type).price;
+                    if (a - std::max(0., (type == OptionType::Call ? 1 : -1) * (100 - K)) < 0.01) continue;
+                    american = std::max(american, std::fabs(american_implied_volatility(a, 100, K, t, .04, .015, type) - v));
+                }
+    std::printf("  implied vol round trip, max error: European %.1e, American %.1e\n", european, american);
+    near(european, 0, 1e-9, "European implied vol round trip");
+    near(american, 0, 1e-5, "American implied vol round trip");
+    check(std::isnan(implied_volatility(101, 100, 100, 1, 0, 0, OptionType::Call)), "price above spot has no implied vol");
+    check(std::isnan(american_implied_volatility(20, 80, 100, 1, .05, 0, OptionType::Put)), "price at intrinsic has no implied vol");
 }
 
 int main() {
     const std::pair<const char*, void (*)()> tests[] = {
         {"vector math", test_vector_math}, {"batch pricer", test_batch_pricer},
         {"edge cases", test_edge_cases},   {"market data", test_market_data},
-        {"AAD", test_aad},                 {"American PDE", test_american}};
+        {"AAD", test_aad},                 {"American PDE", test_american},
+        {"calibration", test_calibration}};
     std::printf("Back end: %s\n", simd::kIsaName);
     for (const auto& [name, run] : tests) { std::printf("[%s]\n", name); run(); }
     std::printf("%d checks, %d failures\n", g_checks, g_failures);

@@ -58,7 +58,30 @@ Prints the worst error found and fails if it exceeds a fixed tolerance.
 | Vector normal CDF | 2.2e-16 absolute; 2.5e-13 relative for x > -4 | `erfc`, 200,001 points |
 | Batch price, spot 60 to 150 | 5.7e-14 absolute | scalar formula, 5,003 random contracts |
 | Batch Greeks | 3e-13 absolute | AAD, same contracts |
+| Implied volatility round trip | 1.6e-12 European, 8.4e-7 American | the volatility that made the price |
 | American price, default mesh | 5.3e-4 worst of 7 cases | binomial tree, 4000 and 4001 steps averaged |
+
+## Against QuantLib 1.44.1: `PYTHONPATH=build python -m pytest -s quant_engine/python_tests/test_against_quantlib.py`
+
+| Figure | Value | QuantLib engine |
+|---|---|---|
+| European price and 7 Greeks | 5.4e-13 worst | `AnalyticEuropeanEngine`, 1,000 random contracts |
+| American price, default mesh, spot 100 | RMS 2.4e-4, worst 9.0e-4 | `QdFpAmericanEngine` high precision, 300 random contracts |
+| American price with sloped curves | 2.3e-4 (put), 4.4e-4 (call) | `FdBlackScholesVanillaEngine`, 2000 x 2000 |
+
+Contracts: strike 70 to 130, 14 to 1100 days, rates and dividend yields 0 to 8%, volatility 10 to 60%.
+
+## Calibration: `PYTHONPATH=build python calibration/calibrate_spy.py`
+
+Results by day are in `calibration/results/summary.json`. Run on 24 December 2026.
+
+- **Data.** SPY end-of-day chains, 2 to 30 November 2026 (Marilux free sample). Treasury par yields of the same day; on 11 November, when the bond market was closed, the previous day's. The script pins both files by revision and SHA-256. The yields of 20 November were compared with a second published copy and agreed at all 14 tenors. The option quotes were not checked against a second source.
+- **Filter.** 14 to 800 days, bid at least $0.05, spread under 25% of mid, out of the money, strike 60% to 125% of spot.
+- **Dividend yield.** For each expiry, the value at which near-the-money calls and puts have equal American implied volatility. It also absorbs any mismatch between the recorded stock close and the time of the option quotes, so short-dated values are not a dividend forecast.
+- **Fit.** 14 strike nodes per expiry, weighted by vega over half the spread, with a light curvature penalty. The penalty was chosen on 20 and 30 November, which are among the 20 days reported.
+- **Constraints.** Volatility convex across strike nodes (no butterfly arbitrage at a kink) and total variance rising along forward moneyness. Checked again on 34,000 to 38,800 points a day between the nodes: no violations.
+- **Held out by strike.** Every third quote of each expiry. Its neighbours are in the fit, so this tests interpolation in strike, not prediction. The expiry's dividend yield comes from quotes near the money, which may include held-out ones.
+- **Held out by expiry.** Every second expiry is removed completely, with its dividend yield. The first and last are kept.
 
 ## Copy cost: `PYTHONPATH=build python quant_engine/bench/copy_cost.py`
 

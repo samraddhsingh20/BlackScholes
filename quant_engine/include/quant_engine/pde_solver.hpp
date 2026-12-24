@@ -94,7 +94,8 @@ public:
         out.early_exercise_premium = std::max(0.0, am.value - eu.value);
         out.european_closed_form = black_scholes(S0, K, T, discount.get_rate(T),
                                                  dividend.get_rate(T), sigma, type);
-        out.price = std::max(out.european_closed_form + out.early_exercise_premium, sign(type) * (S0 - K));
+        out.price = std::clamp(out.european_closed_form + out.early_exercise_premium,
+                               std::max(0.0, sign(type) * (S0 - K)), upper_bound(S0, K, steps, type));
         out.delta = am.delta;
         out.gamma = am.gamma;
         out.exercise_boundary = boundary(grid, american, type);
@@ -114,6 +115,18 @@ private:
     struct Step { double dt, theta, r, q, df_r_end, df_q_end; };
     struct Local { double value, delta, gamma; };
 
+    // A call is worth at most the stock delivered at the best exercise date, S0 exp(-int q); a put
+    // at most the strike paid then, K exp(-int r). It only binds at extreme volatility, where the
+    // grid cannot reach far enough and the control variate over-corrects.
+    static double upper_bound(double S0, double K, const std::vector<Step>& steps, OptionType type) {
+        const bool call = type == OptionType::Call;
+        const auto df = [&](const Step& s) { return call ? s.df_q_end : s.df_r_end; };
+        const double to_maturity = df(steps.back());
+        double best = std::max(1.0, to_maturity);  // exercise now, or at maturity
+        for (const Step& s : steps) best = std::max(best, to_maturity / df(s));
+        return (call ? S0 : K) * best;
+    }
+
     static double sign(OptionType type) { return type == OptionType::Call ? 1.0 : -1.0; }
 
     static void validate(double S0, double K, double T, double sigma, const PdeSettings& s) {
@@ -130,7 +143,7 @@ private:
         // Reach about five standard deviations above the larger of spot and strike. The width c
         // of the dense region is a fraction of one standard deviation of the terminal price.
         const double sd = sigma * std::sqrt(T);
-        const double top = std::max(S0, K) * std::clamp(std::exp(5.0 * sd), 1.5, 8.0);
+        const double top = std::max(S0, K) * std::clamp(std::exp(5.0 * sd), 1.5, 50.0);
         const double c = K * std::clamp(sd, 0.02, 0.5);
         const double x_low = std::asinh(-K / c), x_high = std::asinh((top - K) / c);
         const int below = std::clamp(static_cast<int>(std::lround(n * -x_low / (x_high - x_low))), 2, n - 2);
@@ -205,8 +218,18 @@ private:
         const double implicit = step.theta * step.dt, explicit_ = (1.0 - step.theta) * step.dt;
         double radius_squared = 0.0;
         for (std::size_t i = 1; i < N; ++i) {
-            const double a = g.diffusion_lower[i] - carry * g.drift_lower[i];
-            const double c = g.diffusion_upper[i] + carry * g.drift_upper[i];
+            double a = g.diffusion_lower[i] - carry * g.drift_lower[i];
+            double c = g.diffusion_upper[i] + carry * g.drift_upper[i];
+            // Where drift swamps diffusion, central differences make a coefficient negative. The
+            // matrix is then no longer an M-matrix: prices can oscillate and PSOR can diverge.
+            // Those nodes use a one-sided (upwind) drift, which is first order but always stable.
+            if (a < 0.0) {
+                a = g.diffusion_lower[i];
+                c = g.diffusion_upper[i] + carry * g.S[i] / (g.S[i + 1] - g.S[i]);
+            } else if (c < 0.0) {
+                c = g.diffusion_upper[i];
+                a = g.diffusion_lower[i] - carry * g.S[i] / (g.S[i] - g.S[i - 1]);
+            }
             const double b = -(a + c) - step.r;
             const double inverse = 1.0 / (1.0 - implicit * b);
             sys.rhs[i] = (V[i] + explicit_ * (a * V[i - 1] + b * V[i] + c * V[i + 1])) * inverse;

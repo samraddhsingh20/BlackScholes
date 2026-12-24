@@ -9,11 +9,12 @@ A C++20 library, with Python bindings, that prices European options in SIMD batc
 | AAD | Operator-overloading tape; 9 Greeks, or risk to every curve and surface quote, in one backward sweep | `aad_tape.hpp`, `aad_pricer.hpp` |
 | American options | Crank-Nicolson on a mesh concentrated at the strike, red-black projected SOR for early exercise | `pde_solver.hpp` |
 | Market data | Linear zero curve, bilinear volatility surface, static-arbitrage check, flattened snapshot for batch lookups | `yield_curve.hpp`, `volatility_surface.hpp`, `market_snapshot.hpp` |
+| Calibration | Treasury par-yield bootstrap, American implied volatility, arbitrage-free surface fit to SPY quotes | `calibration.hpp`, `calibration/calibrate_spy.py` |
 | Python | Reads and writes NumPy buffers in place, without copying | `bindings.cpp` |
 
 ## Build and test
 
-Needs CMake 3.22+ and a C++20 compiler. The Python module also needs `pip install numpy scipy pytest pybind11`. On macOS, `brew install libomp` enables multithreading. If linking fails because the Command Line Tools SDK is newer than Xcode's linker, update Xcode, or point `SDKROOT` at Xcode's own SDK before running CMake.
+Needs CMake 3.22+ and a C++20 compiler. The Python module also needs `pip install numpy scipy pytest pybind11` (and `QuantLib` for the comparison tests, which are skipped without it). On macOS, `brew install libomp` enables multithreading. If linking fails because the Command Line Tools SDK is newer than Xcode's linker, update Xcode, or point `SDKROOT` at Xcode's own SDK before running CMake.
 
 ```bash
 git clone https://github.com/samraddhsingh20/BlackScholes.git
@@ -65,6 +66,25 @@ An American put on the default mesh takes 0.65 ms on the M2 and 0.5 to 0.9 ms on
 
 Run `./build/quant_benchmark` for your own machine. The numbers move with chip, compiler and temperature.
 
+## Calibration to market data
+
+`calibration/calibrate_spy.py` fits the yield curve to US Treasury par yields and the volatility surface to SPY option quotes, for each of the 20 trading days of November 2026. Quotes kept out of the fit are then repriced with the American solver:
+
+| Quotes | Count | Volatility error, RMS | Price inside the bid-ask spread |
+|---|---|---|---|
+| Used in the fit | 38,975 | 0.07 vol points | 82% |
+| Every third strike, held out | 19,520 | 0.07 vol points | 81% |
+| Every second expiry, held out | 29,706 | 0.26 vol points | 31% |
+
+The fit is constrained to have no calendar or butterfly arbitrage. Without the constraints it has 6 to 51 violations a day; with them, none. Interpolating to an unseen expiry is much weaker than to an unseen strike, mostly because short-dated volatility does not move linearly in time.
+
+```bash
+pip install pandas
+PYTHONPATH=build python calibration/calibrate_spy.py     # downloads the data; about 2 minutes on 4 cores
+```
+
+Option data: Marilux, marilux.dev, free sample, for non-commercial research. It is not redistributed here. Treasury yields: US Treasury, through the FACTANKER dataset (CC0).
+
 ## Accuracy
 
 | Check | Result |
@@ -73,13 +93,16 @@ Run `./build/quant_benchmark` for your own machine. The numbers move with chip, 
 | Vector normal CDF against `erfc` | 2.2e-16 absolute |
 | Batch price against scalar formula, spot 60 to 150 | 6e-14 absolute |
 | Batch Greeks against AAD | below 1e-12 absolute |
+| European price and 7 Greeks against QuantLib, 1,000 random contracts | below 1e-12 absolute |
+| American price against QuantLib's QdFp solver, 300 random contracts, spot 100 | RMS 2.4e-4, worst 9.0e-4 |
 | American price against a 4000-step binomial tree, 7 cases | below 6e-4 |
 | European PDE leg against closed form | error falls 4x when the mesh spacing is halved |
 
 ## Limits
 
-- Bilinear interpolation of implied volatility does not guarantee an arbitrage-free surface. `check_arbitrage` reports violations; nothing repairs them.
+- Bilinear interpolation of implied volatility does not guarantee an arbitrage-free surface. `check_arbitrage` reports violations. The calibration script prevents them inside the node range; beyond it, volatility is extrapolated flat.
 - Rho and theta treat the interpolated zero rate as flat. For risk by curve node use `aad_market_risk`. Delta is sticky-strike.
 - The American solver uses one volatility, sigma(T, K), for the whole grid. It is not a local-volatility model.
 - American accuracy depends on the mesh. The default (200 x 100) is good to about 2e-4 at 20% vol and 8e-4 in the hardest case tested (5% vol, 10% rate). Raise `space_steps` and `time_steps` for more.
+- Dividends are a continuous yield. SPY pays them quarterly, so the fitted yield is lumpy for short expiries.
 - AAD covers the closed-form pricer. American delta and gamma are read from the grid.
