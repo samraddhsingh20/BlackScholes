@@ -18,7 +18,7 @@ mutate() {  # description, file, sed expression
     if "$work/t" > "$work/log"; then echo "MISSED: $1"; exit 1; fi
     echo "caught: $1 ($(tail -1 "$work/log"))"
 }
-mutate "wrong theta sign" analytical_pricer.hpp 's/r \* K_df \* N2 - q/r * K_df * N2 + q/'
-mutate "no early-exercise projection" pde_solver.hpp 's/if (american) next = /if (false) next = /'
+mutate "wrong theta sign" analytical_pricer.hpp 's/r \* K_leg - q/r * K_leg + q/'
+mutate "no early-exercise projection" pde_solver.hpp 's/old, old), load(&h.payoff\[j\])/old, old), set1(-1e300)/'
 mutate "wrong sqrt derivative on the tape" aad_tape.hpp 's|V(0.5) / s|V(0.4) / s|'
-mutate "wrong interval search" interpolation.hpp 's/x >= nodes_/x > 1 + nodes_/'
+mutate "wrong interval search" market_snapshot.hpp 's/(x >= nodes_\[i\])/(x >= nodes_[i] + 0.01)/'

@@ -19,13 +19,18 @@ using namespace quant;
 
 // Count heap allocations so that "no copies, no allocations" is a test, not a comment.
 static std::atomic<long> g_allocations{0};
-void* operator new(std::size_t n) {
+#if defined(__GNUC__)
+#define QUANT_NOINLINE __attribute__((noinline))  // else GCC sees free() paired with new and warns
+#else
+#define QUANT_NOINLINE
+#endif
+QUANT_NOINLINE void* operator new(std::size_t n) {
     ++g_allocations;
     if (void* p = std::malloc(n ? n : 1)) return p;
     throw std::bad_alloc();
 }
-void operator delete(void* p) noexcept { std::free(p); }
-void operator delete(void* p, std::size_t) noexcept { std::free(p); }
+QUANT_NOINLINE void operator delete(void* p) noexcept { std::free(p); }
+QUANT_NOINLINE void operator delete(void* p, std::size_t) noexcept { std::free(p); }
 
 static int g_checks = 0, g_failures = 0;
 
@@ -70,7 +75,7 @@ static void test_vector_math() {
         const double l = std::log(y);
         if (l != 0) log_err = std::max(log_err, std::fabs(apply(math::log, y) / l - 1));
         const double z = -30 + 60 * u;
-        const double c = apply([](simd::Vec v) { return math::norm_cdf(v, math::exp(simd::set1(-0.5) * v * v)); }, z);
+        const double c = apply(math::norm_cdf, z);
         cdf_abs = std::max(cdf_abs, std::fabs(c - math::norm_cdf(z)));
         if (z > -4) cdf_rel = std::max(cdf_rel, std::fabs(c / math::norm_cdf(z) - 1));
     }
@@ -134,8 +139,9 @@ static void test_batch_pricer() {
         check(s.price[n - 1] == b.price[n - 1], "tail handling, batch of " + std::to_string(n));
     }
 
+    const MarketSnapshot snapshot(kRates, kDividends, kSurface);
     const long before = g_allocations;
-    AnalyticalPricer::price_batch(b.inputs(), kRates, kDividends, kSurface, b.with_greeks());
+    AnalyticalPricer::price_batch(b.inputs(), snapshot, b.with_greeks());
     const long after = g_allocations;  // read before check() builds its message string
     check(after == before, "price_batch performs no heap allocation");
 }
@@ -164,6 +170,25 @@ static void test_market_data() {
     near(kSurface.get_volatility(1.0, 110), 0.20, 1e-16, "surface hits its node");
     near(kSurface.get_volatility(50, 1000), 0.205, 1e-16, "surface extrapolates flat");
     near(VolatilitySurface({1.0}, {100.0}, {{0.2}}).get_volatility(3, 50), 0.2, 0, "1x1 surface");
+
+    // The flattened snapshot must agree with the curve and surface objects everywhere: at the
+    // nodes, just either side of them, outside the grid, and for widely uneven node spacing.
+    const YieldCurve uneven({1e-5, 0.5, 30}, {0.01, 0.02, 0.05});  // forces the binary-search path
+    for (const YieldCurve* curve : {&kRates, &uneven}) {
+        const MarketSnapshot m(*curve, kDividends, kSurface);
+        std::vector<double> Ts{0, 1e-9, 0.4, 0.77, 1.9, 2.5, 4, 50}, Ks{1, 71, 95, 104.5, 139, 1e4};
+        for (const auto* nodes : {&curve->tenors(), &kDividends.tenors(), &kSurface.tenors()})
+            for (double t : *nodes) for (double e : {-1e-12, 0.0, 1e-12}) Ts.push_back(t + e);
+        for (double k : kSurface.strikes()) for (double e : {-1e-9, 0.0, 1e-9}) Ks.push_back(k + e);
+        double worst = 0;
+        for (double t : Ts) for (double k : Ks) {
+            double r, q, v;
+            m.lookup(t, k, r, q, v);
+            worst = std::max({worst, std::fabs(r - curve->get_rate(t)), std::fabs(q - kDividends.get_rate(t)),
+                              std::fabs(v - kSurface.get_volatility(t, k))});
+        }
+        near(worst, 0, 1e-14, "snapshot agrees with curves and surface");
+    }
     throws([] { YieldCurve({2, 1}, {0.1, 0.1}); }, "unsorted tenors");
     throws([] { YieldCurve({}, {}); }, "empty curve");
     throws([] { VolatilitySurface({1, 2}, {90, 100}, {{0.2, 0.2}, {0.2}}); }, "ragged surface");
@@ -250,34 +275,33 @@ static double crr(double S, double K, double T, double r, double q, double v, Op
 }
 
 static void test_american() {
-    struct Case { double S, K, T, r, q, v; OptionType type; int space_steps = 400; };
+    struct Case { double S, K, T, r, q, v; OptionType type; };
     const Case cases[] = {
         {36, 40, 1, 0.06, 0, 0.2, OptionType::Put},
         {100, 100, 1, 0.05, 0, 0.2, OptionType::Put},
         {110, 100, 0.25, 0.08, 0, 0.35, OptionType::Put},
         {100, 100, 2, 0.03, 0.07, 0.25, OptionType::Call},
         {90, 100, 0.5, 0.02, 0.05, 0.15, OptionType::Call},
-        // Low vol, high rate: the exercise boundary sits about 1% below the strike, so the
-        // default mesh is too coarse there (it misses by 1e-2) and the caller must refine.
-        {100, 100, 1, 0.10, 0, 0.05, OptionType::Put, 3200},
+        {100, 100, 1, 0.10, 0, 0.05, OptionType::Put},  // exercise boundary only 1% below strike
         {25, 100, 1, 0.05, 0, 0.3, OptionType::Put},    // spot far below strike
     };
     double worst = 0;
     for (const Case& c : cases) {
-        PdeSettings settings;
-        settings.space_steps = c.space_steps;
-        const AmericanResult a = AmericanPDESolver::solve(c.S, c.K, c.T, c.r, c.q, c.v, c.type, settings);
+        const AmericanResult a = AmericanPDESolver::solve(c.S, c.K, c.T, c.r, c.q, c.v, c.type);
         const double reference = crr(c.S, c.K, c.T, c.r, c.q, c.v, c.type);
         worst = std::max(worst, std::fabs(a.price - reference));
         std::printf("  S=%-3g K=%-3g T=%-4g vol=%-4g %s  pde %.5f  tree %.5f  premium %.5f  sweeps/step %.0f\n",
                     c.S, c.K, c.T, c.v, c.type == OptionType::Call ? "call" : "put ", a.price, reference,
                     a.early_exercise_premium, a.average_iterations);
-        near(a.price, reference, 1.5e-3, "American price vs binomial tree");
+        near(a.price, reference, 1e-3, "American price vs binomial tree");
         check(a.price >= std::max(0.0, (c.type == OptionType::Call ? 1 : -1) * (c.S - c.K)), "never below intrinsic");
     }
     std::printf("  worst difference from tree %.1e\n", worst);
 
-    const AmericanResult no_div = AmericanPDESolver::solve(100, 95, 1, 0.05, 0, 0.2, OptionType::Call);
+    // The American leg is iterative and the European leg direct, so converge PSOR tightly here.
+    PdeSettings tight;
+    tight.tolerance = 1e-13;
+    const AmericanResult no_div = AmericanPDESolver::solve(100, 95, 1, 0.05, 0, 0.2, OptionType::Call, tight);
     near(no_div.early_exercise_premium, 0, 1e-8, "no early exercise of a call without dividends");
     check(std::isnan(no_div.exercise_boundary), "and so no exercise boundary");
 

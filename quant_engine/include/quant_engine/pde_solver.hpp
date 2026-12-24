@@ -3,6 +3,7 @@
 
 #include "aad_pricer.hpp"
 #include "contracts.hpp"
+#include "simd.hpp"
 #include "volatility_surface.hpp"
 #include "yield_curve.hpp"
 
@@ -11,16 +12,17 @@
 #include <cstddef>
 #include <limits>
 #include <stdexcept>
+#include <utility>
 #include <vector>
 
 namespace quant {
 
 struct PdeSettings {
-    int space_steps{400};
-    int time_steps{400};
-    int rannacher_steps{2};   // leading CN steps replaced by two implicit half steps each
-    double omega{0.0};        // SOR relaxation in (0, 2); 0 picks Young's formula per step
-    double tolerance{1e-10};  // largest change in one sweep, relative to the strike
+    int space_steps{200};
+    int time_steps{100};
+    int rannacher_steps{2};  // leading CN steps replaced by two implicit half steps each
+    double omega{0.0};       // SOR relaxation in (0, 2); 0 picks Young's formula per step
+    double tolerance{1e-9};  // largest change in one sweep, relative to the strike
     int max_iterations{10000};
 };
 
@@ -32,7 +34,7 @@ struct AmericanResult {
     double european_closed_form;
     double delta, gamma;            // read off the American grid
     double exercise_boundary;       // critical spot today; NaN if no exercise region
-    double average_iterations;      // PSOR sweeps per time step, American solve
+    double average_iterations;      // PSOR sweeps per time step
 };
 
 /**
@@ -45,13 +47,17 @@ struct AmericanResult {
  * Projected SOR solves it: an ordinary SOR sweep in which each updated value is replaced
  * by max(value, payoff).
  *
- *   Time:  Crank-Nicolson, after a short fully implicit start (Rannacher) that damps the
- *          oscillations Crank-Nicolson would otherwise carry from the kink in the payoff.
- *   Space: uniform in S, with the strike exactly on a node.
- *          Convergence is second order for smooth problems. If sigma^2 is small against r, the
- *          exercise boundary sits very close to the strike and needs a finer mesh.
- *   Price: the European option is solved on the same mesh and the difference is added to
- *          the closed form. Most of the discretisation error cancels (a control variate).
+ *   Space: S = K + c sinh(x) with x uniform. Nodes crowd around the strike, where the payoff
+ *          has its kink and the exercise boundary lies, and the strike is itself a node.
+ *   Time:  Crank-Nicolson with steps that grow linearly, tau_m = T (m/M)^2, because the
+ *          exercise boundary moves like sqrt(tau) near maturity. The first steps are fully
+ *          implicit (Rannacher), which damps the oscillations the payoff kink would cause.
+ *   Sweep: red-black order. Even nodes depend only on odd ones and vice versa, so each half
+ *          sweep is a plain SIMD loop. Node-by-node order would be a serial dependency chain.
+ *   Start: each step starts from a linear extrapolation of the previous two, which is
+ *          closer to the answer than the previous step and saves sweeps.
+ *   Price: the European option is solved on the same mesh (a direct tridiagonal solve) and
+ *          the difference is added to the closed form. Most of the error cancels.
  */
 class AmericanPDESolver {
 public:
@@ -76,9 +82,9 @@ public:
         const Grid grid = make_grid(S0, K, T, sigma, type, settings.space_steps);
         const std::vector<Step> steps = make_steps(T, discount, dividend, settings);
 
-        long sweeps = 0, unused = 0;
-        const std::vector<double> american = march(grid, steps, sigma, type, true, settings, sweeps);
-        const std::vector<double> european = march(grid, steps, sigma, type, false, settings, unused);
+        long sweeps = 0;
+        const std::vector<double> american = march(grid, steps, type, true, settings, sweeps);
+        const std::vector<double> european = march(grid, steps, type, false, settings, sweeps);
         const Local am = interpolate(grid, american, S0);
         const Local eu = interpolate(grid, european, S0);
 
@@ -88,8 +94,7 @@ public:
         out.early_exercise_premium = std::max(0.0, am.value - eu.value);
         out.european_closed_form = black_scholes(S0, K, T, discount.get_rate(T),
                                                  dividend.get_rate(T), sigma, type);
-        const double w = sign(type);
-        out.price = std::max(out.european_closed_form + out.early_exercise_premium, w * (S0 - K));
+        out.price = std::max(out.european_closed_form + out.early_exercise_premium, sign(type) * (S0 - K));
         out.delta = am.delta;
         out.gamma = am.gamma;
         out.exercise_boundary = boundary(grid, american, type);
@@ -98,7 +103,14 @@ public:
     }
 
 private:
-    struct Grid { double K, dS; std::vector<double> S, payoff; };
+    // At node i the operator is a V[i-1] + b V[i] + c V[i+1], with
+    //   a = diffusion_lower - (r - q) drift_lower,   c = diffusion_upper + (r - q) drift_upper,
+    //   b = -(a + c) - r,
+    // so the mesh-dependent parts are computed once and the rates enter per step.
+    struct Grid {
+        double K;
+        std::vector<double> S, payoff, diffusion_lower, diffusion_upper, drift_lower, drift_upper;
+    };
     struct Step { double dt, theta, r, q, df_r_end, df_q_end; };
     struct Local { double value, delta, gamma; };
 
@@ -115,16 +127,37 @@ private:
     }
 
     static Grid make_grid(double S0, double K, double T, double sigma, OptionType type, int n) {
-        // Reach about five standard deviations above the larger of spot and strike.
-        const double reach = std::clamp(std::exp(5.0 * sigma * std::sqrt(T)), 2.0, 8.0);
-        const double target = std::max(S0, K) * reach;
-        const double strike_node = std::max(1.0, std::round(K / (target / n)));
+        // Reach about five standard deviations above the larger of spot and strike. The width c
+        // of the dense region is a fraction of one standard deviation of the terminal price.
+        const double sd = sigma * std::sqrt(T);
+        const double top = std::max(S0, K) * std::clamp(std::exp(5.0 * sd), 1.5, 8.0);
+        const double c = K * std::clamp(sd, 0.02, 0.5);
+        const double x_low = std::asinh(-K / c), x_high = std::asinh((top - K) / c);
+        const int below = std::clamp(static_cast<int>(std::lround(n * -x_low / (x_high - x_low))), 2, n - 2);
+
         Grid g;
         g.K = K;
-        g.dS = K / strike_node;
-        for (int i = 0; i <= n || g.S.back() < target; ++i) {
-            g.S.push_back(i * g.dS);
-            g.payoff.push_back(std::max(0.0, sign(type) * (g.S.back() - K)));
+        g.S.resize(static_cast<std::size_t>(n) + 1);
+        for (int i = 0; i <= n; ++i)
+            g.S[static_cast<std::size_t>(i)] =
+                K + c * std::sinh(i <= below ? x_low * (below - i) / below : x_high * (i - below) / (n - below));
+        g.S.front() = 0.0;
+        g.S[static_cast<std::size_t>(below)] = K;
+
+        const std::size_t size = g.S.size();
+        for (double S : g.S) g.payoff.push_back(std::max(0.0, sign(type) * (S - K)));
+        g.diffusion_lower.assign(size, 0.0);
+        g.diffusion_upper.assign(size, 0.0);
+        g.drift_lower.assign(size, 0.0);
+        g.drift_upper.assign(size, 0.0);
+        for (std::size_t i = 1; i + 1 < size; ++i) {
+            // Three-point derivatives on unequal spacing; both are exact for quadratics.
+            const double S = g.S[i], hm = S - g.S[i - 1], hp = g.S[i + 1] - S;
+            const double variance = sigma * sigma * S * S;
+            g.diffusion_lower[i] = variance / (hm * (hm + hp));
+            g.diffusion_upper[i] = variance / (hp * (hm + hp));
+            g.drift_lower[i] = S * hp / (hm * (hm + hp));
+            g.drift_upper[i] = S * hm / (hp * (hm + hp));
         }
         return g;
     }
@@ -142,85 +175,169 @@ private:
             int_q += q * dt;
             steps.push_back({dt, theta, r, q, std::exp(-int_r), std::exp(-int_q)});
         };
-        const double dt = T / s.time_steps;
+        const auto tau = [&](int m) {
+            const double u = static_cast<double>(m) / s.time_steps;
+            return m == s.time_steps ? T : T * u * u;
+        };
         for (int m = 0; m < s.time_steps; ++m) {
-            const double tau0 = m * dt, tau1 = (m + 1 == s.time_steps) ? T : (m + 1) * dt;
             if (m < s.rannacher_steps) {
-                const double mid = 0.5 * (tau0 + tau1);
-                add(tau0, mid, 1.0);
-                add(mid, tau1, 1.0);
+                const double mid = 0.5 * (tau(m) + tau(m + 1));
+                add(tau(m), mid, 1.0);
+                add(mid, tau(m + 1), 1.0);
             } else {
-                add(tau0, tau1, 0.5);
+                add(tau(m), tau(m + 1), 0.5);
             }
         }
         return steps;
     }
 
-    static std::vector<double> march(const Grid& g, const std::vector<Step>& steps, double sigma,
-                                     OptionType type, bool american, const PdeSettings& s, long& sweeps) {
+    // The tridiagonal system of one step, normalised so that the diagonal is 1:
+    //   V[i] = rhs[i] + lower[i] V[i-1] + upper[i] V[i+1]
+    struct System {
+        std::vector<double> rhs, lower, upper;
+        explicit System(std::size_t n) : rhs(n), lower(n), upper(n) {}
+    };
+
+    // Fills the system and returns a bound on the spectral radius of its Jacobi iteration.
+    static double assemble(const Grid& g, const Step& step, const std::vector<double>& V, System& sys) {
+        const std::size_t N = V.size() - 1;
+        const double carry = step.r - step.q;
+        const double implicit = step.theta * step.dt, explicit_ = (1.0 - step.theta) * step.dt;
+        double radius_squared = 0.0;
+        for (std::size_t i = 1; i < N; ++i) {
+            const double a = g.diffusion_lower[i] - carry * g.drift_lower[i];
+            const double c = g.diffusion_upper[i] + carry * g.drift_upper[i];
+            const double b = -(a + c) - step.r;
+            const double inverse = 1.0 / (1.0 - implicit * b);
+            sys.rhs[i] = (V[i] + explicit_ * (a * V[i - 1] + b * V[i] + c * V[i + 1])) * inverse;
+            sys.lower[i] = implicit * a * inverse;
+            sys.upper[i] = implicit * c * inverse;
+            radius_squared = std::max(radius_squared, 4.0 * sys.lower[i] * sys.upper[i]);
+        }
+        return std::sqrt(radius_squared);
+    }
+
+    static std::vector<double> march(const Grid& g, const std::vector<Step>& steps, OptionType type,
+                                     bool american, const PdeSettings& s, long& sweeps) {
         const std::size_t N = g.S.size() - 1;
-        const double K = g.K;
-        const double tolerance = s.tolerance * K;
-        std::vector<double> V = g.payoff, rhs(N + 1), lower(N + 1), inverse_diag(N + 1), upper(N + 1);
+        const double w = sign(type);
+        std::vector<double> V = g.payoff, previous = V, next(N + 1);
+        System sys(N + 1);
+        double previous_dt = 0.0;
 
         for (const Step& step : steps) {
-            // Spatial operator at node i, where S = i dS:
-            //   a V[i-1] + b V[i] + c V[i+1],  a, c = (sigma^2 i^2 -/+ (r - q) i) / 2,  b = -(sigma^2 i^2 + r)
-            double jacobi = 0.0;
-            const double implicit = step.theta * step.dt, explicit_ = (1.0 - step.theta) * step.dt;
-            for (std::size_t i = 1; i < N; ++i) {
-                const double x = static_cast<double>(i);
-                const double diffusion = sigma * sigma * x * x, drift = (step.r - step.q) * x;
-                const double a = 0.5 * (diffusion - drift), c = 0.5 * (diffusion + drift);
-                const double b = -(diffusion + step.r);
-                rhs[i] = V[i] + explicit_ * (a * V[i - 1] + b * V[i] + c * V[i + 1]);
-                lower[i] = implicit * a;
-                inverse_diag[i] = 1.0 / (1.0 - implicit * b);
-                upper[i] = implicit * c;
-                jacobi = std::max(jacobi, 2.0 * std::sqrt(std::max(0.0, lower[i] * upper[i])) * inverse_diag[i]);
-            }
+            const double radius = assemble(g, step, V, sys);
 
             // Far boundaries: the discounted forward intrinsic, or immediate exercise if larger.
-            const double w = sign(type);
             for (const std::size_t i : {std::size_t{0}, N}) {
-                const double hold = std::max(0.0, w * (g.S[i] * step.df_q_end - K * step.df_r_end));
-                V[i] = american ? std::max(hold, g.payoff[i]) : hold;
+                const double hold = std::max(0.0, w * (g.S[i] * step.df_q_end - g.K * step.df_r_end));
+                next[i] = american ? std::max(hold, g.payoff[i]) : hold;
             }
-
-            // Young's optimal relaxation for a tridiagonal system, from a bound on the spectral
-            // radius of the Jacobi iteration. The projection makes it a good guess, not optimal.
-            const double omega =
-                s.omega > 0.0 ? s.omega : 2.0 / (1.0 + std::sqrt(std::max(1e-12, 1.0 - jacobi * jacobi)));
-
-            double change = std::numeric_limits<double>::infinity();
-            int iteration = 0;
-            while (change > tolerance) {
-                if (++iteration > s.max_iterations)
-                    throw std::runtime_error("PSOR did not converge; refine the grid or relax the tolerance.");
-                change = 0.0;
-                for (std::size_t i = 1; i < N; ++i) {
-                    const double gauss_seidel =
-                        (rhs[i] + lower[i] * V[i - 1] + upper[i] * V[i + 1]) * inverse_diag[i];
-                    double next = V[i] + omega * (gauss_seidel - V[i]);
-                    if (american) next = std::max(next, g.payoff[i]);
-                    change = std::max(change, std::fabs(next - V[i]));
-                    V[i] = next;
-                }
+            if (american) {
+                const double growth = previous_dt > 0.0 ? step.dt / previous_dt : 0.0;
+                for (std::size_t i = 1; i < N; ++i)
+                    next[i] = std::max(g.payoff[i], V[i] + growth * (V[i] - previous[i]));
+                sweeps += projected_sor(sys, g.payoff, radius, s, s.tolerance * g.K, next);
+            } else {
+                solve_tridiagonal(sys, next);
             }
-            sweeps += iteration;
+            previous.swap(V);
+            V.swap(next);
+            previous_dt = step.dt;
         }
         return V;
+    }
+
+    static int projected_sor(const System& sys, const std::vector<double>& payoff, double radius,
+                             const PdeSettings& s, double tolerance, std::vector<double>& V) {
+        // Young's optimal relaxation for a tridiagonal system. The projection makes it a good
+        // guess, not optimal.
+        const double omega =
+            s.omega > 0.0 ? s.omega : 2.0 / (1.0 + std::sqrt(std::max(1e-12, 1.0 - radius * radius)));
+
+        // Red-black: gather odd and even nodes into separate contiguous arrays, so that a half
+        // sweep loads whole registers. Even node 2j has odd neighbours j-1 and j; odd node
+        // 2j+1 has even neighbours j and j+1.
+        const std::size_t size = V.size();
+        Half even(size, 0, sys, payoff, V), odd(size, 1, sys, payoff, V);
+        const std::size_t last = size - 1;
+        for (int iteration = 1; iteration <= s.max_iterations; ++iteration) {
+            const double a = relax(odd, even.V.data(), 0, 0, last / 2, omega);
+            const double b = relax(even, odd.V.data(), 1, 1, (last + 1) / 2, omega);
+            if (std::max(a, b) <= tolerance) {
+                for (std::size_t i = 1; i < last; ++i) V[i] = (i % 2 ? odd : even).V[i / 2];
+                return iteration;
+            }
+        }
+        throw std::runtime_error("PSOR did not converge; relax the tolerance or allow more iterations.");
+    }
+
+    struct Half {
+        std::vector<double> V, rhs, lower, upper, payoff;
+        Half(std::size_t size, std::size_t first, const System& sys, const std::vector<double>& g,
+             const std::vector<double>& start) {
+            for (std::size_t i = first; i < size; i += 2) {
+                V.push_back(start[i]);
+                rhs.push_back(sys.rhs[i]);
+                lower.push_back(sys.lower[i]);
+                upper.push_back(sys.upper[i]);
+                payoff.push_back(g[i]);
+            }
+        }
+    };
+
+    // Relaxes and projects nodes [begin, end) of one colour. The neighbours of node j are
+    // other[j - shift] and other[j + 1 - shift]. Returns the largest change.
+    static double relax(Half& h, const double* other, std::size_t shift, std::size_t begin,
+                        std::size_t end, double omega) {
+        using namespace simd;
+        constexpr std::size_t W = kWidth;
+        std::size_t j = begin;
+        const Vec om = set1(omega);
+        Vec change = set1(0.0);
+        for (; j + W <= end; j += W) {
+            const Vec old = load(&h.V[j]);
+            const Vec gauss_seidel = fmadd(load(&h.lower[j]), load(other + (j - shift)),
+                                           fmadd(load(&h.upper[j]), load(other + (j + 1 - shift)), load(&h.rhs[j])));
+            const Vec next = max(fmadd(om, gauss_seidel - old, old), load(&h.payoff[j]));
+            change = max(change, abs(next - old));
+            store(&h.V[j], next);
+        }
+        double lanes[W];
+        store(lanes, change);
+        double largest = *std::max_element(lanes, lanes + W);
+        for (; j < end; ++j) {
+            const double gauss_seidel = h.rhs[j] + h.lower[j] * other[j - shift] + h.upper[j] * other[j + 1 - shift];
+            const double next = std::max(h.V[j] + omega * (gauss_seidel - h.V[j]), h.payoff[j]);
+            largest = std::max(largest, std::fabs(next - h.V[j]));
+            h.V[j] = next;
+        }
+        return largest;
+    }
+
+    // Thomas algorithm: without the exercise constraint the system is linear and needs no iteration.
+    static void solve_tridiagonal(const System& sys, std::vector<double>& V) {
+        const std::size_t N = V.size() - 1;
+        std::vector<double> ratio(N + 1, 0.0);
+        for (std::size_t i = 1; i < N; ++i) {
+            const double pivot = 1.0 / (1.0 - sys.lower[i] * ratio[i - 1]);
+            ratio[i] = sys.upper[i] * pivot;
+            V[i] = (sys.rhs[i] + sys.lower[i] * V[i - 1]) * pivot;
+        }
+        for (std::size_t i = N - 1; i >= 1; --i) V[i] += ratio[i] * V[i + 1];
     }
 
     // Quadratic through the three nodes nearest S0, differentiated for delta and gamma.
     static Local interpolate(const Grid& g, const std::vector<double>& V, double S0) {
         const std::size_t last = g.S.size() - 1;
-        const std::size_t i = std::clamp(static_cast<std::size_t>(std::lround(S0 / g.dS)), std::size_t{1}, last - 1);
-        const double x = (S0 - g.S[i]) / g.dS;
-        const double slope = 0.5 * (V[i + 1] - V[i - 1]);
-        const double curvature = V[i + 1] - 2.0 * V[i] + V[i - 1];
-        return {V[i] + x * slope + 0.5 * x * x * curvature, (slope + x * curvature) / g.dS,
-                curvature / (g.dS * g.dS)};
+        std::size_t i = static_cast<std::size_t>(std::lower_bound(g.S.begin(), g.S.end(), S0) - g.S.begin());
+        if (i > 0 && S0 - g.S[i - 1] < g.S[i] - S0) --i;
+        i = std::clamp(i, std::size_t{1}, last - 1);
+        const double left = (V[i] - V[i - 1]) / (g.S[i] - g.S[i - 1]);
+        const double right = (V[i + 1] - V[i]) / (g.S[i + 1] - g.S[i]);
+        const double half_gamma = (right - left) / (g.S[i + 1] - g.S[i - 1]);
+        const double a = S0 - g.S[i - 1], b = S0 - g.S[i];
+        return {V[i - 1] + a * left + a * b * half_gamma, left + (a + b) * half_gamma, 2.0 * half_gamma};
     }
 
     // Edge of the region where holding is worth no more than exercising. Accurate to one node.
