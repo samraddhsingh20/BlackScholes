@@ -7,8 +7,8 @@ A C++20 library, with Python bindings, that prices European options in SIMD batc
 | Batch pricer | Black-Scholes-Merton price and 5 Greeks, explicit ARM64 NEON or x86 AVX2, OpenMP across blocks | `analytical_pricer.hpp` |
 | Vector math | `exp`, `log` and the normal CDF, written once for every back end | `simd.hpp`, `math_utils.hpp` |
 | AAD | Operator-overloading tape; 9 Greeks, or risk to every curve and surface quote, in one backward sweep | `aad_tape.hpp`, `aad_pricer.hpp` |
-| American options | Crank-Nicolson grid, projected SOR for the early-exercise constraint | `pde_solver.hpp` |
-| Market data | Linear zero curve, bilinear volatility surface, static-arbitrage check | `yield_curve.hpp`, `volatility_surface.hpp` |
+| American options | Crank-Nicolson on a mesh concentrated at the strike, red-black projected SOR for early exercise | `pde_solver.hpp` |
+| Market data | Linear zero curve, bilinear volatility surface, static-arbitrage check, flattened snapshot for batch lookups | `yield_curve.hpp`, `volatility_surface.hpp`, `market_snapshot.hpp` |
 | Python | Reads and writes NumPy buffers in place, without copying | `bindings.cpp` |
 
 ## Build and test
@@ -48,15 +48,16 @@ An array that would need converting (wrong dtype, or strided) raises `TypeError`
 
 ## Performance
 
-Throughput is for the **closed-form European pricer in double precision**, including the curve and surface interpolation, on 1,000,000 contracts with random spot, strike and maturity. Figures are medians. American options go through the PDE and take milliseconds each.
+Throughput is for the **closed-form European pricer in double precision**, including the curve and surface interpolation, on 1,000,000 contracts with random spot, strike and maturity. Figures are medians. American options go through the PDE and are far slower.
 
 | Machine | Threads | Price only | Price + 5 Greeks |
 |---|---|---|---|
-| **Apple M2 MacBook Air, NEON** | 1 | **35.1 M/s** | **32.9 M/s** |
-| GitHub Linux ARM64 runner, NEON | 1 | 17.1 M/s | 14.8 M/s |
-| | 4 | 68.0 M/s | 59.1 M/s |
-| GitHub Linux x86-64 runner, AVX2 | 1 | 26.8 M/s | 25.4 M/s |
-| | 4 | 73.0 M/s | 69.7 M/s |
+| GitHub Linux ARM64 runner, NEON | 1 | 33.2 M/s | 29.5 M/s |
+| | 4 | 131.5 M/s | 116.3 M/s |
+| GitHub Linux x86-64 runner, AVX2 | 1 | 91.8 M/s | 86.6 M/s |
+| | 4 | 223.6 M/s | 192.9 M/s |
+
+An American put on the default mesh takes 0.5 to 0.9 ms on the same runners.
 
 [docs/MEASUREMENTS.md](docs/MEASUREMENTS.md) gives the command, inputs, hardware, compiler and date behind every figure here.
 
@@ -68,9 +69,9 @@ Run `./build/quant_benchmark` for your own machine. The numbers move with chip, 
 |---|---|
 | Vector `exp`, `log` against the standard library | 2.2e-16 relative |
 | Vector normal CDF against `erfc` | 2.2e-16 absolute |
-| Batch price against scalar formula, spot near 100 | 5e-14 absolute |
+| Batch price against scalar formula, spot 60 to 150 | 6e-14 absolute |
 | Batch Greeks against AAD | below 1e-12 absolute |
-| American price against a 4000-step binomial tree, 7 cases | below 7e-4 |
+| American price against a 4000-step binomial tree, 7 cases | below 6e-4 |
 | European PDE leg against closed form | error falls 4x when the mesh spacing is halved |
 
 ## Limits
@@ -78,5 +79,5 @@ Run `./build/quant_benchmark` for your own machine. The numbers move with chip, 
 - Bilinear interpolation of implied volatility does not guarantee an arbitrage-free surface. `check_arbitrage` reports violations; nothing repairs them.
 - Rho and theta treat the interpolated zero rate as flat. For risk by curve node use `aad_market_risk`. Delta is sticky-strike.
 - The American solver uses one volatility, sigma(T, K), for the whole grid. It is not a local-volatility model.
-- The space grid is uniform. When sigma^2 is small against r, the exercise boundary sits close to the strike and the default mesh is too coarse; raise `space_steps`.
+- American accuracy depends on the mesh. The default (200 x 100) is good to about 2e-4 at 20% vol and 8e-4 in the hardest case tested (5% vol, 10% rate). Raise `space_steps` and `time_steps` for more.
 - AAD covers the closed-form pricer. American delta and gamma are read from the grid.
