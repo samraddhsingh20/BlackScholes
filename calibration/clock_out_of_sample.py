@@ -13,6 +13,9 @@ Fixed before the first run on this data:
   * second question: if a closed day counts as a fraction f of an open day, which f is best on
     2020 and 2021, and does it beat f = 0 on 2022?
 
+Changed after the first run: only the solver inside calibrate_spy.fit_surface. It had returned a wrong
+surface without an error on 4 of the 190 days. All 190 days are kept.
+
 Data: "$SPY Option Chains - Q1 2020 - Q4 2022", Kaggle, kylegraupe, listed there as CC0 and sourced from
 optionsdx.com. It needs a Kaggle account, and it is not redistributed here.
 """

@@ -76,7 +76,7 @@ Run `./build/quant_benchmark` for your own machine. The numbers move with chip, 
 | Every third strike, held out | 19,520 | 0.07 vol points | 81% |
 | Every second expiry, held out | 29,706 | 0.26 vol points | 31% |
 
-The fit is constrained to have no calendar or butterfly arbitrage. Without the constraints it has 6 to 51 violations a day; with them, none. Interpolating to an unseen expiry is much weaker than to an unseen strike, and much of the gap comes from counting calendar days: interpolating total variance in *trading* days instead cuts the error from 0.26 to 0.15 points (`calibration/expiry_interpolation.py`). The engine's surface still uses the simpler rule.
+The fit is constrained to have no calendar or butterfly arbitrage. Without the constraints it has 6 to 51 violations a day; with them, none. Interpolating to an unseen expiry is much weaker than to an unseen strike, and much of the gap comes from counting calendar days: interpolating total variance in *trading* days instead cuts the error from 0.26 to 0.15 points (`calibration/expiry_interpolation.py`). That rule was found on November 2026 and then tested unchanged on 190 days of 2020 to 2022, where the error fell from 0.42 to 0.34 points (`calibration/clock_out_of_sample.py`). The engine's surface still uses the simpler rule.
 
 ```bash
 pip install pandas
