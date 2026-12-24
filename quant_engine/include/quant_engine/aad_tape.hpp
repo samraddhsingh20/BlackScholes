@@ -1,115 +1,170 @@
 #ifndef QUANT_ENGINE_AAD_TAPE_HPP
 #define QUANT_ENGINE_AAD_TAPE_HPP
 
-#include <vector>
-#include <cmath>
+#include "math_utils.hpp"
+
 #include <algorithm>
+#include <cmath>
+#include <cstddef>
+#include <vector>
 
-namespace quant {
+// Reverse-mode automatic differentiation by operator overloading.
+//
+// Running a formula on Var<V> evaluates it and records every operation on a tape. One
+// backward sweep of the tape then gives the derivative of the result with respect to every
+// input, at a cost that does not grow with the number of inputs.
+//
+//   V = double : first derivatives.
+//   V = Dual   : forward-over-reverse. The sweep itself is differentiated along one chosen
+//                direction, which adds one full row of the Hessian (e.g. gamma and vanna).
 
-// 1. The Computational Graph Node
-struct AADNode {
-    double adjoint{0.0};  // The accumulated derivative
-    double d_left{0.0};   // Partial derivative with respect to left operand
-    double d_right{0.0};  // Partial derivative with respect to right operand
-    int left{-1};         // Tape index of the left operand
-    int right{-1};        // Tape index of the right operand
+namespace quant::aad {
+
+// ---------------------------------------------------------------------------
+// Forward mode: a value and its derivative along one direction
+// ---------------------------------------------------------------------------
+struct Dual {
+    double v{0.0};
+    double d{0.0};
+    Dual() = default;
+    Dual(double value, double tangent = 0.0) : v(value), d(tangent) {}
 };
 
-// 2. The Computational Tape
-class AADTape {
+inline Dual operator+(Dual a, Dual b) { return {a.v + b.v, a.d + b.d}; }
+inline Dual operator-(Dual a, Dual b) { return {a.v - b.v, a.d - b.d}; }
+inline Dual operator-(Dual a) { return {-a.v, -a.d}; }
+inline Dual operator*(Dual a, Dual b) { return {a.v * b.v, a.d * b.v + a.v * b.d}; }
+inline Dual operator/(Dual a, Dual b) {
+    const double ratio = a.v / b.v;
+    return {ratio, (a.d - ratio * b.d) / b.v};
+}
+inline Dual exp(Dual a) { const double e = std::exp(a.v); return {e, e * a.d}; }
+inline Dual log(Dual a) { return {std::log(a.v), a.d / a.v}; }
+inline Dual sqrt(Dual a) { const double s = std::sqrt(a.v); return {s, 0.5 * a.d / s}; }
+inline Dual norm_pdf(Dual a) { const double p = math::norm_pdf(a.v); return {p, -a.v * p * a.d}; }
+inline Dual norm_cdf(Dual a) { return {math::norm_cdf(a.v), math::norm_pdf(a.v) * a.d}; }
+
+inline double value_of(double x) { return x; }
+inline double value_of(Dual x) { return x.v; }
+
+// ---------------------------------------------------------------------------
+// The tape
+// ---------------------------------------------------------------------------
+template <class V>
+class Tape {
 public:
-    std::vector<double> values;
-    std::vector<AADNode> nodes;
+    struct Node {
+        int left, right;      // tape positions of the operands, -1 if absent or constant
+        V d_left, d_right;    // local partial derivatives, fixed during the forward pass
+        V adjoint;            // d(result)/d(this node), filled in by the backward sweep
+    };
 
-    AADTape() { reserve(1000000); } // Pre-allocate memory for deep PDE unrolling
-    
-    void reserve(std::size_t n) { 
-        values.reserve(n); 
-        nodes.reserve(n); 
-    }
-    
-    void rewind() { 
-        values.clear(); 
-        nodes.clear(); 
+    // One tape per thread: threads never share nodes, so no locking is needed.
+    static Tape& active() {
+        static thread_local Tape tape;
+        return tape;
     }
 
-    // Records a mathematical operation to the tape
-    int record(double v, int l = -1, int r = -1, double dl = 0.0, double dr = 0.0) {
-        int idx = static_cast<int>(values.size());
-        values.push_back(v);
-        nodes.push_back({0.0, dl, dr, l, r});
-        return idx;
+    void clear() noexcept { nodes_.clear(); }  // keeps capacity, so reuse does not allocate
+    std::size_t size() const noexcept { return nodes_.size(); }
+
+    int record(int left = -1, V d_left = V(0.0), int right = -1, V d_right = V(0.0)) {
+        nodes_.push_back({left, right, d_left, d_right, V(0.0)});
+        return static_cast<int>(nodes_.size()) - 1;
     }
 
-    // The Reverse Mode / Backpropagation Step
-    void propagate_backward(int root_idx) {
-        nodes[root_idx].adjoint = 1.0; // Seed the root derivative (dPrice/dPrice = 1)
-        
-        // Traverse the graph backwards to apply the chain rule
-        for (int i = root_idx; i >= 0; --i) {
-            double adj = nodes[i].adjoint;
-            if (adj != 0.0) {
-                int l = nodes[i].left;
-                int r = nodes[i].right;
-                if (l != -1) nodes[l].adjoint += adj * nodes[i].d_left;
-                if (r != -1) nodes[r].adjoint += adj * nodes[i].d_right;
-            }
+    // Operands always precede results on the tape, so a reverse walk visits each node only
+    // after every use of it has already contributed to its adjoint.
+    void propagate(int result) {
+        for (Node& n : nodes_) n.adjoint = V(0.0);
+        if (result < 0) return;  // the result is a constant
+        nodes_[static_cast<std::size_t>(result)].adjoint = V(1.0);
+        for (int i = result; i >= 0; --i) {
+            const Node n = nodes_[static_cast<std::size_t>(i)];
+            if (n.left >= 0) accumulate(n.left, n.adjoint * n.d_left);
+            if (n.right >= 0) accumulate(n.right, n.adjoint * n.d_right);
         }
     }
+
+    V adjoint(int i) const { return i < 0 ? V(0.0) : nodes_[static_cast<std::size_t>(i)].adjoint; }
+
+private:
+    void accumulate(int i, V amount) {
+        V& a = nodes_[static_cast<std::size_t>(i)].adjoint;
+        a = a + amount;
+    }
+    std::vector<Node> nodes_;
 };
 
-// Thread-local tape ensures thread safety if used with OpenMP task scheduling
-inline thread_local AADTape global_tape;
-
-// 3. The Active Variable (Operator Overloading)
-class adouble {
+// ---------------------------------------------------------------------------
+// The active variable
+// ---------------------------------------------------------------------------
+template <class V>
+class Var {
 public:
-    int idx_;
-    adouble(int i, bool /*internal_flag*/) : idx_(i) {} // Internal constructor
-    
-public:
-    adouble() : idx_(-1) {}
-    adouble(double v) : idx_(global_tape.record(v)) {} // Record constant or input
+    Var() = default;
+    Var(double constant) : value_(constant) {}  // constants are not recorded
+    Var(V value, int index) : value_(value), index_(index) {}
 
-    double val() const { return global_tape.values[idx_]; }
-    double adjoint() const { return global_tape.nodes[idx_].adjoint; }
-    int index() const { return idx_; }
+    static Var input(V value) { return {value, Tape<V>::active().record()}; }
 
-    // Math Overloads: Generates the computational graph in real-time
-    adouble operator+(const adouble& rhs) const {
-        return adouble(global_tape.record(val() + rhs.val(), idx_, rhs.idx_, 1.0, 1.0), true);
+    V value() const { return value_; }
+    int index() const { return index_; }
+    V adjoint() const { return Tape<V>::active().adjoint(index_); }
+
+    friend Var operator+(const Var& a, const Var& b) {
+        return binary(a.value_ + b.value_, a, V(1.0), b, V(1.0));
     }
-    
-    adouble operator-(const adouble& rhs) const {
-        return adouble(global_tape.record(val() - rhs.val(), idx_, rhs.idx_, 1.0, -1.0), true);
+    friend Var operator-(const Var& a, const Var& b) {
+        return binary(a.value_ - b.value_, a, V(1.0), b, V(-1.0));
     }
-    
-    adouble operator*(const adouble& rhs) const {
-        // Product Rule: d(u*v)/du = v, d(u*v)/dv = u
-        return adouble(global_tape.record(val() * rhs.val(), idx_, rhs.idx_, rhs.val(), val()), true);
+    friend Var operator*(const Var& a, const Var& b) {
+        return binary(a.value_ * b.value_, a, b.value_, b, a.value_);
     }
-    
-    adouble operator/(const adouble& rhs) const {
-        // Quotient Rule
-        double v2 = rhs.val();
-        return adouble(global_tape.record(val() / v2, idx_, rhs.idx_, 1.0 / v2, -val() / (v2 * v2)), true);
+    friend Var operator/(const Var& a, const Var& b) {
+        const V ratio = a.value_ / b.value_;
+        return binary(ratio, a, V(1.0) / b.value_, b, -ratio / b.value_);
     }
+    friend Var operator-(const Var& a) { return unary(-a.value_, a, V(-1.0)); }
+
+    friend Var exp(const Var& a) {
+        using std::exp;
+        const V e = exp(a.value_);
+        return unary(e, a, e);
+    }
+    friend Var log(const Var& a) {
+        using std::log;
+        return unary(log(a.value_), a, V(1.0) / a.value_);
+    }
+    friend Var sqrt(const Var& a) {
+        using std::sqrt;
+        const V s = sqrt(a.value_);
+        return unary(s, a, V(0.5) / s);
+    }
+    friend Var norm_cdf(const Var& a) {
+        using math::norm_cdf;
+        using math::norm_pdf;
+        return unary(norm_cdf(a.value_), a, norm_pdf(a.value_));
+    }
+    // Not differentiable at a == b. There this returns b's derivative (a one-sided choice).
+    friend Var max(const Var& a, const Var& b) {
+        return value_of(a.value_) > value_of(b.value_) ? a : b;
+    }
+
+private:
+    static Var unary(V value, const Var& a, V da) {
+        if (a.index_ < 0) return {value, -1};
+        return {value, Tape<V>::active().record(a.index_, da)};
+    }
+    static Var binary(V value, const Var& a, V da, const Var& b, V db) {
+        if (a.index_ < 0 && b.index_ < 0) return {value, -1};
+        return {value, Tape<V>::active().record(a.index_, da, b.index_, db)};
+    }
+
+    V value_{0.0};
+    int index_{-1};
 };
 
-// Specialized Math Functions for Option Pricing
-inline adouble exp(const adouble& x) {
-    double v = std::exp(x.val());
-    return {global_tape.record(v, x.index(), -1, v, 0.0), true}; // d(e^x)/dx = e^x
-}
+}  // namespace quant::aad
 
-inline adouble max(const adouble& x, const adouble& y) {
-    bool x_max = x.val() > y.val();
-    double v = x_max ? x.val() : y.val();
-    // Derivative is 1.0 for whichever branch was taken, 0.0 for the other
-    return {global_tape.record(v, x.index(), y.index(), x_max ? 1.0 : 0.0, x_max ? 0.0 : 1.0), true};
-}
-
-} // namespace quant
-
-#endif // QUANT_ENGINE_AAD_TAPE_HPP
+#endif  // QUANT_ENGINE_AAD_TAPE_HPP
