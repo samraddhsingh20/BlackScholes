@@ -52,12 +52,14 @@ Throughput is for the **closed-form European pricer in double precision**, inclu
 
 | Machine | Threads | Price only | Price + 5 Greeks |
 |---|---|---|---|
+| **Apple M2 MacBook Air, NEON** | 1 | **66.9 M/s** | **62.1 M/s** |
+| | 8 | **317.7 M/s** | **293.7 M/s** |
 | GitHub Linux ARM64 runner, NEON | 1 | 33.2 M/s | 29.5 M/s |
 | | 4 | 131.5 M/s | 116.3 M/s |
 | GitHub Linux x86-64 runner, AVX2 | 1 | 91.8 M/s | 86.6 M/s |
 | | 4 | 223.6 M/s | 192.9 M/s |
 
-An American put on the default mesh takes 0.5 to 0.9 ms on the same runners.
+An American put on the default mesh takes 0.65 ms on the M2 and 0.5 to 0.9 ms on the runners.
 
 [docs/MEASUREMENTS.md](docs/MEASUREMENTS.md) gives the command, inputs, hardware, compiler and date behind every figure here.
 
