@@ -1,6 +1,6 @@
 # How every number was measured
 
-All readings were taken on 24 December 2026. Throughput is contracts divided by the median wall time of 21 repetitions after one warm-up run (`std::chrono::steady_clock`). All arithmetic is double precision. "Before" is commit `d0ccfab` (`20f13cc` on the M2, same engine code). "After" is the optimised engine.
+All readings were taken on 24 December 2026 (UTC). Throughput is contracts divided by the median wall time of 21 repetitions after one warm-up run (`std::chrono::steady_clock`). All arithmetic is double precision. "Before" is commit `d0ccfab` on the runners and `5d2760f` on the M2, which have the same engine code. "After" is the optimised engine.
 
 ## Throughput: `./build/quant_benchmark 1000000 21`
 
@@ -8,25 +8,26 @@ One million contracts: spot uniform on [80, 120], strike on [70, 130], maturity 
 
 | Hardware | Compiler | Threads | Price only, before | after | Price + 5 Greeks, before | after |
 |---|---|---|---|---|---|---|
-<!-- M2 -->
-| Apple M2 MacBook Air, macOS 27.0.1, mains power, normal use, middle of 3 runs | Apple Clang 21 | 1 | 35.1 M/s | not yet measured | 32.9 M/s | not yet measured |
-<!-- /M2 -->
+| **Apple M2 MacBook Air (8 cores), macOS 27.0.1, NEON** | Apple Clang 21 | 1 | 36.2 M/s | **66.9 M/s** | 34.0 M/s | **62.1 M/s** |
+| | | 8 | 154.5 M/s | **317.7 M/s** | 144.1 M/s | **293.7 M/s** |
 | GitHub `ubuntu-24.04-arm` runner, NEON | GCC 13.3 | 1 | 17.1 M/s | 33.2 M/s | 14.8 M/s | 29.5 M/s |
 | | | 4 | 68.0 M/s | 131.5 M/s | 59.1 M/s | 116.3 M/s |
 | GitHub `ubuntu-24.04` runner, AVX2 | GCC 13.3 | 1 | 26.8 M/s | 91.8 M/s | 25.4 M/s | 86.6 M/s |
 | | | 4 | 73.0 M/s | 223.6 M/s | 69.7 M/s | 192.9 M/s |
 
+The M2 figures are the middle of three runs' medians, with the before and after builds alternated, on mains power, using an OpenMP runtime already on the machine. A background program was using about one core, and one of the three "before" runs on 8 threads read low (120.0 M/s). The scalar loop read 19.5 M/s before and 19.4 M/s after. An earlier session, single-threaded, gave 35.1 M/s for the "before" version.
+
 GitHub runners are shared, and two runs may land on different processors, so a before/after ratio there is approximate. The unchanged scalar loop is the control: it read 14.5 then 14.6 M/s on ARM, and 16.3 then 17.4 M/s on x86.
 
 The same program times AAD and the American solver, one thread:
 
-| | ARM runner, before | after | x86 runner, before | after |
-|---|---|---|---|---|
-| Nine Greeks by AAD | 0.53 us | 0.39 us | 0.37 us | 0.28 us |
-| Delta + 45 market buckets | 1.02 us | 0.72 us | 0.43 us | 0.41 us |
-| American put, default mesh | 20.6 ms | 0.90 ms | 20.0 ms | 0.48 ms |
+| | M2, before | after | ARM runner, before | after | x86 runner, before | after |
+|---|---|---|---|---|---|---|
+| Nine Greeks by AAD | 0.37 us | 0.34 us | 0.53 us | 0.39 us | 0.37 us | 0.28 us |
+| Delta + 45 market buckets | 0.79 us | 0.67 us | 1.02 us | 0.72 us | 0.43 us | 0.41 us |
+| American put, default mesh | 24.2 ms | 0.65 ms | 20.6 ms | 0.90 ms | 20.0 ms | 0.48 ms |
 
-The default mesh changed from 400 x 400 uniform to 200 x 100 non-uniform, and the newer one is the more accurate of the two (next section).
+The default mesh changed from 400 x 400 uniform to 200 x 100 non-uniform, and the newer one is the more accurate of the two (next section). So that row compares time to reach a price, not speed on equal work. On equal 400 x 400 meshes the M2 went from 24.2 ms to 4.5 ms, 5.4 times faster.
 
 ## Numerical figures: `./build/quant_measurements`
 
@@ -45,7 +46,7 @@ American errors are against a 3200 x 1600 mesh (6.090374). The previous solver's
 |---|---|
 | PSOR sweeps per step, 1600 x 200 mesh: omega 1, 1.35, 1.8, automatic | 376, 221, 69, 47 |
 | Low-vol case (vol 5%, r 10%): default mesh, 3200 x 1600 mesh | 0.4536, 0.4544 |
-| Share of pricing time spent on market lookups (machine-dependent) | 35% on the x86 runner, 18% on the ARM runner |
+| Share of pricing time spent on market lookups (machine-dependent) | 21% on the M2, 35% on the x86 runner, 18% on the ARM runner |
 
 ## Accuracy: `./build/test_engine`
 
