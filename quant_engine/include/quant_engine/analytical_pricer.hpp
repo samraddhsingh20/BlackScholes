@@ -3,83 +3,140 @@
 
 #include "contracts.hpp"
 #include "math_utils.hpp"
-#include "yield_curve.hpp"
+#include "simd.hpp"
 #include "volatility_surface.hpp"
-#include <cmath>
+#include "yield_curve.hpp"
+
+#include <algorithm>
+#include <cstddef>
+#include <limits>
 
 namespace quant {
 
+/**
+ * Batch Black-Scholes-Merton pricer: closed form, double precision, explicit SIMD.
+ *
+ * Work proceeds in blocks of 512 contracts. For each block the curve and surface lookups
+ * fill three small stack arrays (r, q, sigma); then the vector kernel runs over the block.
+ * Everything a block touches fits in L1, there is no heap allocation, and blocks are
+ * independent, so OpenMP can hand them to threads without synchronisation.
+ *
+ * Greeks: vega and rho are per unit (not per 1%), theta is per year. Rho and theta treat
+ * the interpolated zero rate as a flat rate. Delta holds sigma(T, K) fixed as spot moves
+ * ("sticky strike"), because the surface does not depend on spot.
+ *
+ * A contract with S <= 0, K <= 0, T < 0 or a NaN returns NaN in every output.
+ */
 class AnalyticalPricer {
 public:
-    static void price_batch(
-        SoA_EuropeanBatch& batch, 
-        const YieldCurve& discount_curve,
-        const YieldCurve& dividend_curve,
-        const VolatilitySurface& vol_surface) noexcept // <--- Added Vol Surface
-    {
-        const std::size_t n = batch.size;
+    static constexpr std::size_t kBlock = 512;
 
-        // STEP 1: Term Structure & Volatility Extraction (Non-SIMD)
-        for (std::size_t i = 0; i < n; ++i) {
-            batch.r[i]     = discount_curve.get_rate(batch.T[i]);
-            batch.q[i]     = dividend_curve.get_rate(batch.T[i]);
-            batch.sigma[i] = vol_surface.get_volatility(batch.T[i], batch.K[i]); // <--- 2D Interpolation
-        }
-        
-        // __restrict keyword hints to compiler that arrays do not overlap
-        const double* __restrict S = batch.S.data();
-        const double* __restrict K = batch.K.data();
-        const double* __restrict T = batch.T.data();
-        const double* __restrict r = batch.r.data();
-        const double* __restrict q = batch.q.data();
-        const double* __restrict sig = batch.sigma.data();
-        const int8_t* __restrict is_call = batch.is_call.data();
-
-        double* __restrict price = batch.price.data();
-        double* __restrict delta = batch.delta.data();
-        double* __restrict gamma = batch.gamma.data();
-        double* __restrict vega  = batch.vega.data();
-        double* __restrict theta = batch.theta.data();
-        double* __restrict rho   = batch.rho.data();
-
-        // STEP 2: SIMD Vectorized Math Loop (Remains unchanged, operating at maximum speed)
-        #pragma omp simd
-        for (std::size_t i = 0; i < n; ++i) {
-            const double sqrt_T = std::sqrt(T[i]);
-            const double df_r   = std::exp(-r[i] * T[i]);
-            const double df_q   = std::exp(-q[i] * T[i]);
-
-            const double d1 = (std::log(S[i] / K[i]) + (r[i] - q[i] + 0.5 * sig[i] * sig[i]) * T[i]) / (sig[i] * sqrt_T);
-            const double d2 = d1 - sig[i] * sqrt_T;
-
-            const double Nd1  = math::norm_cdf(d1);
-            const double Nd2  = math::norm_cdf(d2);
-            const double nNd1 = math::norm_cdf(-d1);
-            const double nNd2 = math::norm_cdf(-d2);
-            const double pdf_d1 = math::norm_pdf(d1);
-
-            if (is_call[i] == 1) {
-                price[i] = S[i] * df_q * Nd1 - K[i] * df_r * Nd2;
-                delta[i] = df_q * Nd1;
-                theta[i] = -(S[i] * df_q * pdf_d1 * sig[i]) / (2.0 * sqrt_T)
-                           - r[i] * K[i] * df_r * Nd2
-                           + q[i] * S[i] * df_q * Nd1;
-                rho[i]   = K[i] * T[i] * df_r * Nd2;
-            } else {
-                price[i] = K[i] * df_r * nNd2 - S[i] * df_q * nNd1;
-                delta[i] = -df_q * nNd1;
-                theta[i] = -(S[i] * df_q * pdf_d1 * sig[i]) / (2.0 * sqrt_T)
-                           + r[i] * K[i] * df_r * nNd2
-                           - q[i] * S[i] * df_q * nNd1;
-                rho[i]   = -K[i] * T[i] * df_r * nNd2;
+    static void price_batch(const EuropeanInputs& in, const YieldCurve& discount_curve,
+                            const YieldCurve& dividend_curve, const VolatilitySurface& vol_surface,
+                            const EuropeanOutputs& out, bool parallel = false) noexcept {
+        const auto blocks = static_cast<std::ptrdiff_t>((in.size + kBlock - 1) / kBlock);
+        (void)parallel;  // unused when compiled without OpenMP
+#pragma omp parallel for schedule(static) if (parallel)
+        for (std::ptrdiff_t b = 0; b < blocks; ++b) {
+            const std::size_t begin = static_cast<std::size_t>(b) * kBlock;
+            const std::size_t count = std::min(kBlock, in.size - begin);
+            alignas(kCacheLine) double r[kBlock], q[kBlock], sigma[kBlock], sign[kBlock];
+            for (std::size_t i = 0; i < count; ++i) {
+                const double T = in.T[begin + i];
+                r[i] = discount_curve.get_rate(T);
+                q[i] = dividend_curve.get_rate(T);
+                sigma[i] = vol_surface.get_volatility(T, in.K[begin + i]);
+                sign[i] = in.is_call[begin + i] ? 1.0 : -1.0;
             }
+            const Columns c{in.S + begin, in.K + begin, in.T + begin, r, q, sigma, sign};
+            if (out.delta) {
+                run<true>(c, count, {out.price + begin, out.delta + begin, out.gamma + begin,
+                                     out.vega + begin, out.theta + begin, out.rho + begin});
+            } else {
+                run<false>(c, count, {out.price + begin});
+            }
+        }
+    }
 
-            gamma[i] = (df_q * pdf_d1) / (S[i] * sig[i] * sqrt_T);
-            vega[i]  = S[i] * df_q * sqrt_T * pdf_d1;
+private:
+    struct Columns { const double *S, *K, *T, *r, *q, *sigma, *sign; };
+
+    template <bool Greeks>
+    static void run(const Columns& c, std::size_t n, const EuropeanOutputs& out) noexcept {
+        constexpr std::size_t W = simd::kWidth;
+        std::size_t i = 0;
+        for (; i + W <= n; i += W) step<Greeks>(c, i, out, i);
+        if (i == n) return;
+
+        // Tail: pad the last few contracts to a full register and use the same kernel, so a
+        // contract's result never depends on its position in the batch.
+        double pad[7][W], res[6][W];
+        const double* src[7] = {c.S, c.K, c.T, c.r, c.q, c.sigma, c.sign};
+        for (std::size_t col = 0; col < 7; ++col)
+            for (std::size_t j = 0; j < W; ++j) pad[col][j] = src[col][std::min(i + j, n - 1)];
+        const Columns p{pad[0], pad[1], pad[2], pad[3], pad[4], pad[5], pad[6]};
+        step<Greeks>(p, 0, {res[0], res[1], res[2], res[3], res[4], res[5]}, 0);
+        for (std::size_t j = 0; i + j < n; ++j) {
+            out.price[i + j] = res[0][j];
+            if constexpr (Greeks) {
+                out.delta[i + j] = res[1][j];
+                out.gamma[i + j] = res[2][j];
+                out.vega[i + j] = res[3][j];
+                out.theta[i + j] = res[4][j];
+                out.rho[i + j] = res[5][j];
+            }
+        }
+    }
+
+    // Prices kWidth contracts. With w = +1 for a call and -1 for a put, one formula covers both:
+    //   price = w * ( S e^{-qT} N(w d1) - K e^{-rT} N(w d2) )
+    template <bool Greeks>
+    static inline void step(const Columns& c, std::size_t i, const EuropeanOutputs& out,
+                            std::size_t o) noexcept {
+        using namespace simd;
+        const Vec S = load(c.S + i), K = load(c.K + i), T_in = load(c.T + i);
+        const Vec r = load(c.r + i), q = load(c.q + i), w = load(c.sign + i);
+        const Vec sigma = load(c.sigma + i);
+
+        // Floor T at 1e-12 years (about 30 microseconds) so an expiring option returns its
+        // discounted intrinsic value rather than 0/0.
+        const Vec T = max(T_in, set1(1e-12));
+        const Vec sqrt_T = sqrt(T);
+        const Vec sd = sigma * sqrt_T;
+
+        const Vec half = set1(0.5);
+        const Vec d1 = (math::log(S / K) + (r - q) * T) / sd + half * sd;
+        const Vec d2 = d1 - sd;
+
+        const Vec gauss1 = math::exp(-(half * d1 * d1));
+        const Vec gauss2 = math::exp(-(half * d2 * d2));
+        const Vec N1 = math::norm_cdf(w * d1, gauss1);
+        const Vec N2 = math::norm_cdf(w * d2, gauss2);
+
+        const Vec df_q = math::exp(-(q * T));
+        const Vec S_df = S * df_q;
+        const Vec K_df = K * math::exp(-(r * T));
+
+        // Comparisons with NaN are false, so NaN inputs also land in the invalid branch.
+        const Vec inf = set1(std::numeric_limits<double>::infinity());
+        const Mask valid = (S > set1(0.0)) & (K > set1(0.0)) & (T_in > set1(-1e-300)) &
+                           (S < inf) & (K < inf) & (T_in < inf);
+        const Vec nan = set1(std::numeric_limits<double>::quiet_NaN());
+
+        store(out.price + o, select(valid, w * (S_df * N1 - K_df * N2), nan));
+        if constexpr (Greeks) {
+            const Vec pdf1 = set1(math::ONE_OVER_SQRT_2PI) * gauss1;
+            const Vec decay = S_df * pdf1 * sigma * half / sqrt_T;
+            const Vec carry = w * (r * K_df * N2 - q * S_df * N1);
+            store(out.delta + o, select(valid, w * df_q * N1, nan));
+            store(out.gamma + o, select(valid, df_q * pdf1 / (S * sd), nan));
+            store(out.vega + o, select(valid, S_df * pdf1 * sqrt_T, nan));
+            store(out.theta + o, select(valid, -(decay + carry), nan));
+            store(out.rho + o, select(valid, w * T * K_df * N2, nan));
         }
     }
 };
 
-} // namespace quant
+}  // namespace quant
 
-#endif // QUANT_ENGINE_ANALYTICAL_PRICER_HPP
+#endif  // QUANT_ENGINE_ANALYTICAL_PRICER_HPP

@@ -1,0 +1,36 @@
+name: ci
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: "ARM64 NEON, macOS, Apple Clang", os: macos-15 }
+          - { name: "ARM64 NEON, Linux, GCC", os: ubuntu-24.04-arm }
+          - { name: "x86 AVX2, Linux, GCC", os: ubuntu-24.04 }
+          - { name: "scalar, Linux, GCC", os: ubuntu-24.04, flags: "-DQUANT_FORCE_SCALAR=ON" }
+          - name: "AVX2 with sanitizers"
+            os: ubuntu-24.04
+            flags: "-DQUANT_USE_OPENMP=OFF -DCMAKE_BUILD_TYPE=RelWithDebInfo -DCMAKE_CXX_FLAGS='-fsanitize=undefined -fno-sanitize-recover=all'"
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - run: pip install numpy scipy pytest pybind11
+      - if: runner.os == 'macOS'
+        run: brew install libomp
+      - run: cmake -S quant_engine -B build ${{ matrix.flags }}
+      - run: cmake --build build -j 4
+      - run: ctest --test-dir build --output-on-failure
+      - name: Benchmark (shared runner, indicative only)
+        run: ./build/quant_benchmark 1000000 11
