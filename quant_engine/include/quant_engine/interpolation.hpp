@@ -20,6 +20,7 @@ struct Bracket {
  * A strictly increasing grid. locate() gives the bracketing interval, with flat
  * extrapolation outside the grid. The search has no data-dependent branch, because
  * contracts arrive in arbitrary order and mispredictions would dominate the lookup.
+ * The batch pricer uses MarketSnapshot instead, which is faster and gives the same values.
  */
 class Axis {
 public:

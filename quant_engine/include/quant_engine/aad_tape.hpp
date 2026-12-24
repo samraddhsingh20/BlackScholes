@@ -65,7 +65,10 @@ public:
         return tape;
     }
 
-    void clear() noexcept { nodes_.clear(); }  // keeps capacity, so reuse does not allocate
+    void clear() noexcept {  // keeps capacity, so reuse does not allocate
+        nodes_.clear();
+        swept_ = false;
+    }
     std::size_t size() const noexcept { return nodes_.size(); }
 
     int record(int left = -1, V d_left = V(0.0), int right = -1, V d_right = V(0.0)) {
@@ -76,11 +79,14 @@ public:
     // Operands always precede results on the tape, so a reverse walk visits each node only
     // after every use of it has already contributed to its adjoint.
     void propagate(int result) {
-        for (Node& n : nodes_) n.adjoint = V(0.0);
+        // Nodes are recorded with zero adjoints, so only a repeated sweep needs a reset.
+        if (swept_)
+            for (Node& n : nodes_) n.adjoint = V(0.0);
+        swept_ = true;
         if (result < 0) return;  // the result is a constant
         nodes_[static_cast<std::size_t>(result)].adjoint = V(1.0);
         for (int i = result; i >= 0; --i) {
-            const Node n = nodes_[static_cast<std::size_t>(i)];
+            const Node& n = nodes_[static_cast<std::size_t>(i)];  // operands have lower positions
             if (n.left >= 0) accumulate(n.left, n.adjoint * n.d_left);
             if (n.right >= 0) accumulate(n.right, n.adjoint * n.d_right);
         }
@@ -94,6 +100,7 @@ private:
         a = a + amount;
     }
     std::vector<Node> nodes_;
+    bool swept_{false};
 };
 
 // ---------------------------------------------------------------------------
@@ -104,13 +111,16 @@ class Var {
 public:
     Var() = default;
     Var(double constant) : value_(constant) {}  // constants are not recorded
-    Var(V value, int index) : value_(value), index_(index) {}
+    Var(V value, int index, Tape<V>* tape) : value_(value), index_(index), tape_(tape) {}
 
-    static Var input(V value) { return {value, Tape<V>::active().record()}; }
+    static Var input(V value) {
+        Tape<V>& tape = Tape<V>::active();
+        return {value, tape.record(), &tape};
+    }
 
     V value() const { return value_; }
     int index() const { return index_; }
-    V adjoint() const { return Tape<V>::active().adjoint(index_); }
+    V adjoint() const { return tape_ ? tape_->adjoint(index_) : V(0.0); }
 
     friend Var operator+(const Var& a, const Var& b) {
         return binary(a.value_ + b.value_, a, V(1.0), b, V(1.0));
@@ -123,7 +133,8 @@ public:
     }
     friend Var operator/(const Var& a, const Var& b) {
         const V ratio = a.value_ / b.value_;
-        return binary(ratio, a, V(1.0) / b.value_, b, -ratio / b.value_);
+        const V inverse = V(1.0) / b.value_;
+        return binary(ratio, a, inverse, b, -ratio * inverse);
     }
     friend Var operator-(const Var& a) { return unary(-a.value_, a, V(-1.0)); }
 
@@ -153,16 +164,18 @@ public:
 
 private:
     static Var unary(V value, const Var& a, V da) {
-        if (a.index_ < 0) return {value, -1};
-        return {value, Tape<V>::active().record(a.index_, da)};
+        if (!a.tape_) return {value, -1, nullptr};
+        return {value, a.tape_->record(a.index_, da), a.tape_};
     }
     static Var binary(V value, const Var& a, V da, const Var& b, V db) {
-        if (a.index_ < 0 && b.index_ < 0) return {value, -1};
-        return {value, Tape<V>::active().record(a.index_, da, b.index_, db)};
+        Tape<V>* tape = a.tape_ ? a.tape_ : b.tape_;
+        if (!tape) return {value, -1, nullptr};
+        return {value, tape->record(a.index_, da, b.index_, db), tape};
     }
 
     V value_{0.0};
     int index_{-1};
+    Tape<V>* tape_{nullptr};  // null for a constant; carried to avoid a thread-local lookup per operation
 };
 
 }  // namespace quant::aad

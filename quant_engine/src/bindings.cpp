@@ -158,12 +158,12 @@ PYBIND11_MODULE(pyquant_engine, m) {
     m.def("price_american", [](double S0, double K, double T, double r, double q, double sigma, bool is_call,
                                int space_steps, int time_steps, double omega) {
               return AmericanPDESolver::solve(S0, K, T, r, q, sigma, option_type(is_call), pde_settings(space_steps, time_steps, omega));
-          }, "S0"_a, "K"_a, "T"_a, "r"_a, "q"_a, "sigma"_a, "is_call"_a, "space_steps"_a = 400, "time_steps"_a = 400,
+          }, "S0"_a, "K"_a, "T"_a, "r"_a, "q"_a, "sigma"_a, "is_call"_a, "space_steps"_a = 200, "time_steps"_a = 100,
           "omega"_a = 0.0, "Crank-Nicolson + PSOR with constant parameters. omega = 0 chooses it automatically.");
     m.def("price_american_with_curves", [](double S0, double K, double T, bool is_call, const YieldCurve& r, const YieldCurve& q,
                                            const VolatilitySurface& v, int space_steps, int time_steps, double omega) {
               return AmericanPDESolver::solve(S0, K, T, option_type(is_call), r, q, v, pde_settings(space_steps, time_steps, omega));
           }, "S0"_a, "K"_a, "T"_a, "is_call"_a, "discount_curve"_a, "dividend_curve"_a, "vol_surface"_a,
-          "space_steps"_a = 400, "time_steps"_a = 400, "omega"_a = 0.0,
+          "space_steps"_a = 200, "time_steps"_a = 100, "omega"_a = 0.0,
           "As price_american, with forward rates taken from the curves at every time step.");
 }

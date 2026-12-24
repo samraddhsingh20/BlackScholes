@@ -96,11 +96,11 @@ int main(int argc, char** argv) {
                 "9 Greeks (forward over reverse)", 1e6 * aad.first / m, "delta + 45 market buckets", 1e6 * bucketed.first / m);
 
     std::printf("\nAmerican put (S=K=100, T=1, r=5%%, vol=20%%), Crank-Nicolson + PSOR, one thread\n");
-    for (const int steps : {100, 200, 400}) {
-        PdeSettings s; s.space_steps = s.time_steps = steps;
+    for (const int steps : {50, 100, 200}) {
+        PdeSettings s; s.space_steps = 2 * steps; s.time_steps = steps;
         AmericanResult a{};
-        const auto t = seconds([&] { a = AmericanPDESolver::solve(100, 100, 1, .05, 0, .2, OptionType::Put, s); }, std::min(reps, 5));
-        std::printf("  %3d x %-3d grid   price %.5f   %8.2f ms   %.1f sweeps/step\n", steps, steps, a.price, 1e3 * t.first, a.average_iterations);
+        const auto t = seconds([&] { a = AmericanPDESolver::solve(100, 100, 1, .05, 0, .2, OptionType::Put, s); }, reps);
+        std::printf("  %3d x %-3d grid   price %.5f   %8.2f ms   %.1f sweeps/step\n", 2 * steps, steps, a.price, 1e3 * t.first, a.average_iterations);
     }
     return sink == 12345.0;  // keeps the AAD loops from being optimised away
 }
