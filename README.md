@@ -13,7 +13,7 @@ A C++20 library, with Python bindings, that prices European options in SIMD batc
 
 ## Build and test
 
-Needs CMake 3.22+ and a C++20 compiler. The Python module also needs `pip install numpy scipy pytest pybind11`. On macOS, `brew install libomp` enables multithreading.
+Needs CMake 3.22+ and a C++20 compiler. The Python module also needs `pip install numpy scipy pytest pybind11`. On macOS, `brew install libomp` enables multithreading. If linking fails because the Command Line Tools SDK is newer than Xcode's linker, update Xcode, or point `SDKROOT` at Xcode's own SDK before running CMake.
 
 ```bash
 git clone https://github.com/samraddhsingh20/BlackScholes.git
@@ -52,6 +52,7 @@ Throughput is for the **closed-form European pricer in double precision**, inclu
 
 | Machine | Threads | Price only | Price + 5 Greeks |
 |---|---|---|---|
+| **Apple M2 MacBook Air, Apple Clang 21, NEON** | 1 | **35.1 M/s** | **32.9 M/s** |
 | Apple Silicon, GitHub macOS runner, Apple Clang 17, NEON | 1 | 24.5 M/s | 16.2 M/s |
 | | 3 | 43.4 M/s | 42.2 M/s |
 | ARM64 server, GitHub Linux runner, GCC 13, NEON | 1 | 18.8 M/s | 16.1 M/s |
@@ -59,7 +60,7 @@ Throughput is for the **closed-form European pricer in double precision**, inclu
 | x86-64, GitHub Linux runner, GCC 13, AVX2 | 1 | 19.5 M/s | 18.9 M/s |
 | | 4 | 57.0 M/s | 55.0 M/s |
 
-GitHub runners are shared virtual machines, so treat these as indicative.
+The M2 row is the middle of three runs, measured with the laptop in normal use; the scalar standard-library loop reached 19.0 M/s there. GitHub runners are shared virtual machines, so treat those rows as indicative.
 
 Run `./build/quant_benchmark` for your own machine. The numbers move with chip, compiler and temperature.
 
