@@ -52,15 +52,13 @@ Throughput is for the **closed-form European pricer in double precision**, inclu
 
 | Machine | Threads | Price only | Price + 5 Greeks |
 |---|---|---|---|
-| **Apple M2 MacBook Air, Apple Clang 21, NEON** | 1 | **35.1 M/s** | **32.9 M/s** |
-| Apple Silicon, GitHub macOS runner, Apple Clang 17, NEON | 1 | 24.5 M/s | 16.2 M/s |
-| | 3 | 43.4 M/s | 42.2 M/s |
-| ARM64 server, GitHub Linux runner, GCC 13, NEON | 1 | 18.8 M/s | 16.1 M/s |
-| | 4 | 75.2 M/s | 64.5 M/s |
-| x86-64, GitHub Linux runner, GCC 13, AVX2 | 1 | 19.5 M/s | 18.9 M/s |
-| | 4 | 57.0 M/s | 55.0 M/s |
+| **Apple M2 MacBook Air, NEON** | 1 | **35.1 M/s** | **32.9 M/s** |
+| GitHub Linux ARM64 runner, NEON | 1 | 17.1 M/s | 14.8 M/s |
+| | 4 | 68.0 M/s | 59.1 M/s |
+| GitHub Linux x86-64 runner, AVX2 | 1 | 26.8 M/s | 25.4 M/s |
+| | 4 | 73.0 M/s | 69.7 M/s |
 
-The M2 row is the middle of three runs, measured with the laptop in normal use; the scalar standard-library loop reached 19.0 M/s there. GitHub runners are shared virtual machines, so treat those rows as indicative.
+[docs/MEASUREMENTS.md](docs/MEASUREMENTS.md) gives the command, inputs, hardware, compiler and date behind every figure here.
 
 Run `./build/quant_benchmark` for your own machine. The numbers move with chip, compiler and temperature.
 
@@ -73,7 +71,7 @@ Run `./build/quant_benchmark` for your own machine. The numbers move with chip, 
 | Batch price against scalar formula, spot near 100 | 5e-14 absolute |
 | Batch Greeks against AAD | below 1e-12 absolute |
 | American price against a 4000-step binomial tree, 7 cases | below 7e-4 |
-| European PDE leg against closed form | error falls 4x when the mesh is halved |
+| European PDE leg against closed form | error falls 4x when the mesh spacing is halved |
 
 ## Limits
 
