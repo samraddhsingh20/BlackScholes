@@ -32,5 +32,9 @@ jobs:
       - run: cmake -S quant_engine -B build ${{ matrix.flags }}
       - run: cmake --build build -j 4
       - run: ctest --test-dir build --output-on-failure
+      - run: bash quant_engine/tests/mutation_check.sh
       - name: Benchmark (shared runner, indicative only)
-        run: ./build/quant_benchmark 1000000 11
+        run: |
+          ./build/quant_benchmark 1000000 21
+          ./build/quant_measurements
+          PYTHONPATH=build python quant_engine/bench/copy_cost.py

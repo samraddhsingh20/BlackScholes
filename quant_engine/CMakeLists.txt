@@ -49,6 +49,7 @@ function(quant_executable name source)
 endfunction()
 
 quant_executable(quant_benchmark bench/benchmark.cpp)
+quant_executable(quant_measurements bench/measurements.cpp)
 quant_executable(risk_demo examples/risk_demo.cpp)
 quant_executable(test_engine tests/test_engine.cpp)
 
