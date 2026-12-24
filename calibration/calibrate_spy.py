@@ -63,6 +63,17 @@ def load(name):
     return pd.read_csv(path)
 
 
+def load_market():
+    """Filtered SPY quotes and the par-yield table."""
+    chains = load("SPY_options_eod_2026-11.csv")
+    par_table = load("treasury_par_yields.csv")
+    chains["days"] = (pd.to_datetime(chains.expiration) - pd.to_datetime(chains.date)).dt.days
+    chains["mid"] = (chains.bid + chains.ask) / 2
+    chains = chains[chains.days.between(MIN_DAYS, MAX_DAYS) & (chains.bid >= 0.05) & (chains.ask > chains.bid) &
+                    ((chains.ask - chains.bid) / chains.mid < 0.25)]
+    return chains, par_table
+
+
 def discount_curve(par_table, day):
     row = par_table[par_table.date <= day].iloc[-1]
     # The bond market closes on some days when stocks trade, such as Veterans Day (11 November).
@@ -295,12 +306,7 @@ def main():
     parser.add_argument("--days", nargs="*", help="dates such as 2026-11-30; default all")
     parser.add_argument("--workers", type=int, default=os.cpu_count())
     options = parser.parse_args()
-    chains = load("SPY_options_eod_2026-11.csv")
-    par_table = load("treasury_par_yields.csv")
-    chains["days"] = (pd.to_datetime(chains.expiration) - pd.to_datetime(chains.date)).dt.days
-    chains["mid"] = (chains.bid + chains.ask) / 2
-    chains = chains[chains.days.between(MIN_DAYS, MAX_DAYS) & (chains.bid >= 0.05) & (chains.ask > chains.bid) &
-                    ((chains.ask - chains.bid) / chains.mid < 0.25)]
+    chains, par_table = load_market()
     days = options.days or sorted(chains.date.unique())
     jobs = [(d, chains[chains.date == d], par_table) for d in days]
     with ProcessPoolExecutor(options.workers) as pool:
