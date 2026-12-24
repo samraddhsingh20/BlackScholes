@@ -31,7 +31,7 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 import pyquant_engine as pe
-from scipy.optimize import nnls
+from scipy.optimize import lsq_linear
 from scipy.special import ndtr
 
 HERE = Path(__file__).resolve().parent
@@ -63,15 +63,17 @@ def load(name):
     return pd.read_csv(path)
 
 
-def load_market():
-    """Filtered SPY quotes and the par-yield table."""
-    chains = load("SPY_options_eod_2026-11.csv")
-    par_table = load("treasury_par_yields.csv")
+def filter_quotes(chains):
+    """Adds days to expiry and mid price, and keeps quotes that are liquid enough to use."""
     chains["days"] = (pd.to_datetime(chains.expiration) - pd.to_datetime(chains.date)).dt.days
     chains["mid"] = (chains.bid + chains.ask) / 2
-    chains = chains[chains.days.between(MIN_DAYS, MAX_DAYS) & (chains.bid >= 0.05) & (chains.ask > chains.bid) &
-                    ((chains.ask - chains.bid) / chains.mid < 0.25)]
-    return chains, par_table
+    return chains[chains.days.between(MIN_DAYS, MAX_DAYS) & (chains.bid >= 0.05) & (chains.ask > chains.bid) &
+                  ((chains.ask - chains.bid) / chains.mid < 0.25)]
+
+
+def load_market():
+    """Filtered SPY quotes and the par-yield table."""
+    return filter_quotes(load("SPY_options_eod_2026-11.csv")), load("treasury_par_yields.csv")
 
 
 def discount_curve(par_table, day):
@@ -144,19 +146,28 @@ def least_squares_with_inequalities(A, b, G, h):
 
     With A = QR and y = R x - Q'b the problem is the smallest |y| satisfying linear inequalities,
     whose dual is an NNLS problem (Lawson and Hanson, Solving Least Squares Problems, ch. 23).
+    It is solved by SciPy's bounded least squares. SciPy 1.18's nnls gave a wrong answer without an
+    error on 4 of the 190 days in clock_out_of_sample.py, so the answer is also checked for optimality.
     """
     Q, R = np.linalg.qr(A)
     centre = Q.T @ b
     M = np.linalg.solve(R.T, G.T).T
-    rhs = h - M @ centre
+    length = np.linalg.norm(M, axis=1)
+    M, rhs = M / length[:, None], (h - M @ centre) / length
     E = np.vstack([M.T, rhs])
     target = np.zeros(len(E))
     target[-1] = 1.0
-    u, _ = nnls(E, target, maxiter=50 * E.shape[1])
+    u = lsq_linear(E, target, (0, np.inf), method="bvls", tol=1e-14, max_iter=50 * E.shape[1]).x
     residual = E @ u - target
     if abs(residual[-1]) < 1e-12:
         raise RuntimeError("The arbitrage constraints are inconsistent.")
-    return np.linalg.solve(R, -residual[:-1] / residual[-1] + centre)
+    multipliers = -u / residual[-1]
+    y = M.T @ multipliers
+    slack = M @ y - rhs
+    # Optimal means feasible, with a zero multiplier (never negative) wherever there is slack.
+    if slack.min() < -1e-10 or abs(multipliers @ slack) > 1e-8 * (y @ y):
+        raise RuntimeError("The constrained fit did not converge.")
+    return np.linalg.solve(R, y + centre)
 
 
 def fit_surface(quotes, spot, arbitrage_free=True, smoothing=0.001):

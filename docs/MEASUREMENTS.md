@@ -93,7 +93,23 @@ The same 29,706 held-out quotes, interpolated between the neighbouring expiries 
 | Total variance linear in calendar time, fixed forward moneyness | 0.233 | 0.502 | 0.076 |
 | The same, in trading days | 0.153 | 0.271 | 0.047 |
 
-Trading days won on each of the 20 days, with no fitted parameter. But the rule was tried after seeing the other errors, on the same data, and neighbouring days share the same expiries, so 20 of 20 is not 20 independent tests. It needs another month to confirm. The first two rows use the engine's fitted surface at the neighbouring expiries, so all three share its fit.
+Trading days won on each of the 20 days, with no fitted parameter. But the rule was tried after seeing the other errors, on the same data, and neighbouring days share the same expiries, so 20 of 20 is not 20 independent tests. The next section tests it on fresh data. The first two rows use the engine's fitted surface at the neighbouring expiries, so all three share its fit.
+
+### The same rule on data it had not seen: `calibration/clock_out_of_sample.py --csv spy_2020_2022.csv`
+
+SPY quotes at 16:00 for every fourth trading day of 2020 to 2022: 190 days, 239,923 held-out quotes. The days, filters, rules and main statistic were committed in `ab5287e` before the first run.
+
+| Rule, RMS error in vol points | All | Under 30 days | 2020 | 2021 | 2022 | Median absolute |
+|---|---|---|---|---|---|---|
+| Volatility linear in calendar time (the engine) | 0.416 | 0.592 | 0.522 | 0.327 | 0.378 | 0.179 |
+| Total variance, calendar time | 0.402 | 0.597 | 0.512 | 0.303 | 0.367 | 0.176 |
+| Total variance, trading days | 0.336 | 0.410 | 0.459 | 0.262 | 0.239 | 0.144 |
+
+- **Main result:** counting trading days cuts the error by 16% against calendar days, with a 95% interval of 11% to 23% from resampling whole months. It is better on 185 of 190 days.
+- **Smaller than in November 2026,** where the same comparison gave 34%. In February to April 2020 the gain was only 7%. Beyond 60 days to expiry there is almost none.
+- **A closed day as a fraction of an open day:** the best fraction on 2020 and 2021 was 0.15, but on 2022 it was worse than zero (0.246 against 0.239). Zero is kept.
+- **A fault this test exposed:** in the first run SciPy's `nnls` returned a wrong surface without an error on 4 of the 190 days, one of them wildly wrong. That run gave RMS errors of 48, 85 and 83 points. The solver was replaced and now checks that its answer is optimal. No day was dropped. The November 2026 results did not change.
+- **Data:** "$SPY Option Chains - Q1 2020 - Q4 2022" on Kaggle (kylegraupe), listed there as CC0 and sourced from optionsdx.com. Zip SHA-256 `33a7dc2dfe9dd7bd0f52f155e39511b4cf4ed2c1f91e23e9e8f54c1d486a1e5a`. Not redistributed here.
 
 ## Copy cost: `PYTHONPATH=build python quant_engine/bench/copy_cost.py`
 
