@@ -63,15 +63,17 @@ def load(name):
     return pd.read_csv(path)
 
 
-def load_market():
-    """Filtered SPY quotes and the par-yield table."""
-    chains = load("SPY_options_eod_2026-11.csv")
-    par_table = load("treasury_par_yields.csv")
+def filter_quotes(chains):
+    """Adds days to expiry and mid price, and keeps quotes that are liquid enough to use."""
     chains["days"] = (pd.to_datetime(chains.expiration) - pd.to_datetime(chains.date)).dt.days
     chains["mid"] = (chains.bid + chains.ask) / 2
-    chains = chains[chains.days.between(MIN_DAYS, MAX_DAYS) & (chains.bid >= 0.05) & (chains.ask > chains.bid) &
-                    ((chains.ask - chains.bid) / chains.mid < 0.25)]
-    return chains, par_table
+    return chains[chains.days.between(MIN_DAYS, MAX_DAYS) & (chains.bid >= 0.05) & (chains.ask > chains.bid) &
+                  ((chains.ask - chains.bid) / chains.mid < 0.25)]
+
+
+def load_market():
+    """Filtered SPY quotes and the par-yield table."""
+    return filter_quotes(load("SPY_options_eod_2026-11.csv")), load("treasury_par_yields.csv")
 
 
 def discount_curve(par_table, day):
