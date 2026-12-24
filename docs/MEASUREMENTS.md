@@ -83,6 +83,18 @@ Results by day are in `calibration/results/summary.json`. Run on 24 December 202
 - **Held out by strike.** Every third quote of each expiry. Its neighbours are in the fit, so this tests interpolation in strike, not prediction. The expiry's dividend yield comes from quotes near the money, which may include held-out ones.
 - **Held out by expiry.** Every second expiry is removed completely, with its dividend yield. The first and last are kept.
 
+### Why unseen expiries are harder: `PYTHONPATH=build python calibration/expiry_interpolation.py`
+
+The same 29,706 held-out quotes, interpolated between the neighbouring expiries in three ways:
+
+| Rule | RMS error, vol points | Under 30 days | Median absolute |
+|---|---|---|---|
+| Volatility linear in calendar time, fixed strike (the engine) | 0.264 | 0.507 | 0.115 |
+| Total variance linear in calendar time, fixed forward moneyness | 0.233 | 0.502 | 0.076 |
+| The same, in trading days | 0.153 | 0.271 | 0.047 |
+
+Trading days won on each of the 20 days, with no fitted parameter. But the rule was tried after seeing the other errors, on the same data, and neighbouring days share the same expiries, so 20 of 20 is not 20 independent tests. It needs another month to confirm. The first two rows use the engine's fitted surface at the neighbouring expiries, so all three share its fit.
+
 ## Copy cost: `PYTHONPATH=build python quant_engine/bench/copy_cost.py`
 
 One million contracts, one thread, median of 21, GitHub x86 runner: 10.8 ms to price from Python, 0.8 ms for the input copy that is avoided. So avoiding it saves about 7%.
